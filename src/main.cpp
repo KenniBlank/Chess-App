@@ -43,8 +43,6 @@ inline const std::filesystem::path& Assets() {
 #define BOARD_OUTER_PADDING 10
 
 namespace App {
-	int directionOffset[] = {8, -8, -1, 1, 7, -7, 9, -9};
-
 	class ChessEngine {
 		private:
 			#define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
@@ -83,9 +81,11 @@ namespace App {
 				uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
 				uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceColor);
 
-				// If own's piece, disallow
+				// If own's piece, select that piece and disallow
 				// 	Because EMPTY and BLACK both have same value, you have to check if its not empty:
-				if (targetPieceColor == pieceColor && targetPieceDetails != EMPTY) return false;
+				if (targetPieceColor == pieceColor && targetPieceDetails != EMPTY) {
+					return false;
+				}
 
 				// Check if path between TO and FROM is valid or not
 				// Caveet: Knight is f*cking with me
@@ -137,7 +137,10 @@ namespace App {
 
 			bool MovePiece(int from, int to) {
 				// can be moved? True: False
-				if (!isMoveValid(from, to)) return false;
+				if (!isMoveValid(from, to)){
+					return false;
+				}
+
 				uint8_t piece = PieceDetails(from);
 				setPiece(to, piece);
 				setPiece(from, EMPTY);
@@ -202,8 +205,7 @@ namespace App {
 		SDL_Texture* pieceTextures[16]; // Texture cache for pieces
 	};
 
-	inline int GetSquareFromMouse(float x, float y, float windowW, float windowH) {
-		// TODO: magic numbers, make macro
+	inline int GetSquareFromMouse(float x, float y, float windowW, float windowH, bool isWhitePerspective = true) {
 		float boardSize = fmin(windowH, windowW) * BOARD_SIZE_PERCENT;
 		uint16_t padding = BOARD_OUTER_PADDING;
 
@@ -222,6 +224,11 @@ namespace App {
 		float squareSize = (boardSize - (padding * 2.0f)) / 8.0f;
 		int col = (x - boardStartX - padding) / squareSize;
 		int row = (y - boardStartY - padding) / squareSize;
+
+		if (!isWhitePerspective) {
+			col = 7 - col;
+			row = 7 - row;
+		}
 
 		// Translate the grid coordinate (0-7) back to the 1-64 index notation
 		return (7 - row) * 8 + col + 1;
@@ -297,8 +304,14 @@ namespace Clay {
 					}
 				}) {
 					for (int col = 0; col < 8; ++col) {
-						bool isLight = (row + col) % 2 == 0;
-						int squareIndex = (7 - row) * 8 + col + 1;
+						bool isWhitePerspective = appState.chessBoard.whites_turn_to_move;
+
+						// If black's turn, flip indices
+						int displayRow = isWhitePerspective ? row : (7 - row);
+						int displayCol = isWhitePerspective ? col : (7 - col);
+
+						bool isLight = (displayRow + displayCol) % 2 == 0;
+						int squareIndex = (7 - displayRow) * 8 + displayCol + 1;
 
 						uint8_t piece = appState.chessBoard.PieceDetails(squareIndex);
 						bool isSelected = (squareIndex == appState.selectedSquare);
@@ -499,7 +512,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 		case SDL_EVENT_MOUSE_BUTTON_DOWN: {
 			if (event->button.button == SDL_BUTTON_LEFT) {
 				appState->mouseLeftDown = true;
-				int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight);
+				int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move);
 
 				if (sq != 0) {
 					if (appState->selectedSquare == 0) {
@@ -537,7 +550,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 				appState->mouseLeftDown = false;
 				if (appState->isDragging) {
 					appState->isDragging = false;
-					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight);
+					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move);
 
 					if (sq != 0 && sq != appState->selectedSquare) {
 						if (appState->chessBoard.MovePiece(appState->selectedSquare, sq)) {
