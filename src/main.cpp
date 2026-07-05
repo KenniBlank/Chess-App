@@ -43,8 +43,13 @@ inline const std::filesystem::path& Assets() {
 #define BOARD_OUTER_PADDING 10
 
 namespace App {
+	int directionOffset[] = {8, -8, -1, 1, 7, -7, 9, -9};
+
 	class ChessEngine {
 		private:
+			#define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
+			#define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
+
 			uint64_t boardData[4]; // 1 nibble for each square
 
 			inline void setPiece(int square, uint8_t piece_details) {
@@ -62,7 +67,34 @@ namespace App {
 				boardData[arrayIdx] &= ~(0xFULL << bitOffset); // Clear the particular Bit
 				boardData[arrayIdx] |= ((uint64_t)(piece_details & 0xFULL) << bitOffset); // Set
 			}
+
+			inline bool isMoveValid(int from, int to) {
+				// Valid Square or not:
+				if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
+					return false;
+				}
+
+				uint8_t pieceDetails = PieceDetails(from);
+				uint8_t targetPieceDetails = PieceDetails(to);
+
+				uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
+				uint8_t pieceType = GET_PIECE_TYPE(pieceDetails);
+
+				uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
+				uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceColor);
+
+				// If own's piece, disallow
+				// 	Because EMPTY and BLACK both have same value, you have to check if its not empty:
+				if (targetPieceColor == pieceColor && targetPieceDetails != EMPTY) return false;
+
+				// Check if path between TO and FROM is valid or not
+				// Caveet: Knight is f*cking with me
+
+				return true;
+			}
 		public:
+			bool whites_turn_to_move;
+
 			enum: uint8_t {
 				// 4 bits used:
 				// 	abcd
@@ -90,7 +122,7 @@ namespace App {
 			};
 
 			uint8_t PieceDetails(uint8_t square) {
-				// Use:
+				// Use: Just make use of the MACROS
 				// 	> Note that value range is [1, 64]
 				// 	details = PieceDetails(64);
 				// 	type = details & 0b0111;
@@ -105,10 +137,7 @@ namespace App {
 
 			bool MovePiece(int from, int to) {
 				// can be moved? True: False
-				if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
-					return false;
-				}
-
+				if (!isMoveValid(from, to)) return false;
 				uint8_t piece = PieceDetails(from);
 				setPiece(to, piece);
 				setPiece(from, EMPTY);
@@ -138,6 +167,8 @@ namespace App {
 				setPiece(62, BISHOP | BLACK);
 				setPiece(63, KNIGHT | BLACK);
 				setPiece(64, ROOK | BLACK);
+
+				whites_turn_to_move = true;
 			}
 	};
 
@@ -181,7 +212,10 @@ namespace App {
 		float boardStartY = (windowH - boardSize) / 2.0f;
 
 		// Check if the mouse is outside the inner padded bounds
-		if (x < boardStartX + padding || x >= boardStartX + boardSize - padding || y < boardStartY + padding || y >= boardStartY + boardSize - padding) {
+		if (
+			x < boardStartX + padding || x >= boardStartX + boardSize - padding ||
+			y < boardStartY + padding || y >= boardStartY + boardSize - padding
+		) {
 			return 0;
 		}
 
@@ -469,15 +503,25 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 
 				if (sq != 0) {
 					if (appState->selectedSquare == 0) {
-						if (appState->chessBoard.PieceDetails(sq) != App::ChessEngine::EMPTY) {
-							appState->selectedSquare = sq;
-							appState->isDragging = true;
+						uint8_t piece = appState->chessBoard.PieceDetails(sq);
+						if (piece != App::ChessEngine::EMPTY) {
+							bool isWhitePiece = (GET_PIECE_COLOR(piece) == App::ChessEngine::WHITE);
+							if (isWhitePiece == appState->chessBoard.whites_turn_to_move) {
+								appState->selectedSquare = sq;
+								appState->isDragging = true;
+							}
 						}
 					} else {
 						if (sq == appState->selectedSquare) {
 							appState->isDragging = true;
 						} else {
-							appState->chessBoard.MovePiece(appState->selectedSquare, sq);
+							if (appState->chessBoard.MovePiece(appState->selectedSquare, sq)) {
+								// TODO: Move is valid so save to a global data set describing state of the game
+								appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
+							}
+
+							// TODO: Which version I need:
+							// 	if the line is added inside the prev if, on wrong move selection off
 							appState->selectedSquare = 0;
 						}
 					}
@@ -496,7 +540,10 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight);
 
 					if (sq != 0 && sq != appState->selectedSquare) {
-						appState->chessBoard.MovePiece(appState->selectedSquare, sq);
+						if (appState->chessBoard.MovePiece(appState->selectedSquare, sq)) {
+							// TODO: Move is valid so save to a global data set describing state of the game
+							appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
+						}
 						appState->selectedSquare = 0;
 					}
 				}
