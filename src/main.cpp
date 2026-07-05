@@ -39,6 +39,9 @@ inline const std::filesystem::path& Assets() {
 	return path;
 }
 
+#define BOARD_SIZE_PERCENT 0.9f
+#define BOARD_OUTER_PADDING 10
+
 namespace App {
 	class ChessEngine {
 		private:
@@ -170,18 +173,17 @@ namespace App {
 
 	inline int GetSquareFromMouse(float x, float y, float windowW, float windowH) {
 		// TODO: magic numbers, make macro
-		float boardSize = fmin(windowH, windowW) * 0.8f;
-		uint16_t padding = 8;
+		float boardSize = fmin(windowH, windowW) * BOARD_SIZE_PERCENT;
+		uint16_t padding = BOARD_OUTER_PADDING;
 
 		// Calculate the physical start coordinates of the board container
 		float boardStartX = (windowW - boardSize) / 2.0f;
 		float boardStartY = (windowH - boardSize) / 2.0f;
 
 		// Check if the mouse is outside the inner padded bounds
-		if (x < boardStartX + padding || x >= boardStartX + boardSize - padding ||
-			y < boardStartY + padding || y >= boardStartY + boardSize - padding) {
-				return 0;
-			}
+		if (x < boardStartX + padding || x >= boardStartX + boardSize - padding || y < boardStartY + padding || y >= boardStartY + boardSize - padding) {
+			return 0;
+		}
 
 		float squareSize = (boardSize - (padding * 2.0f)) / 8.0f;
 		int col = (x - boardStartX - padding) / squareSize;
@@ -194,7 +196,6 @@ namespace App {
 	void LoadChessPieces(AppState* appState) {
 		// Lambda Function:
 		auto loadPiece = [&](uint8_t type, const char* filename) {
-			// 	auto font = Assets() / "fonts" / "Roboto-Regular.ttf";
 			std::string fullPath = (Assets() / "cburnett" / filename).string();
 			appState->pieceTextures[type] = IMG_LoadTexture(appState->rendererData.renderer, fullPath.c_str());
 			if (!appState->pieceTextures[type]) {
@@ -240,9 +241,8 @@ namespace Clay {
 		Clay_Color COLOR_DARK_SQUARE = COLOR_BLACK;
 		Clay_Color COLOR_CHESS_BOARD_BG = {100, 100, 100, 255};
 
-		float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * 0.8f;
-		uint16_t padding = 8;
-		float squareSize = (boardSize - (padding * 2.0f)) / 8.0f;
+		float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
+		float squareSize = (boardSize - (BOARD_OUTER_PADDING * 2.0f)) / 8.0f;
 
 		CLAY(CLAY_ID("Board"), {
 			.layout = {
@@ -250,7 +250,7 @@ namespace Clay {
 					.width = CLAY_SIZING_FIXED(boardSize),
 					.height = CLAY_SIZING_FIXED(boardSize)
 				},
-				.padding = CLAY_PADDING_ALL(padding),
+				.padding = CLAY_PADDING_ALL(BOARD_OUTER_PADDING),
 				.layoutDirection = CLAY_TOP_TO_BOTTOM,
 			},
 			.backgroundColor = COLOR_CHESS_BOARD_BG
@@ -326,8 +326,8 @@ namespace Clay {
 			if (appState.isDragging && appState.selectedSquare != 0) {
 				uint8_t draggedPiece = appState.chessBoard.PieceDetails(appState.selectedSquare);
 				if (draggedPiece != App::ChessEngine::EMPTY) {
-					float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * 0.8f;
-					float squareSize = (boardSize - 16.0f) / 8.0f;
+					float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
+					float squareSize = (boardSize - BOARD_OUTER_PADDING * 2) / 8.0f;
 					float pieceSize = squareSize * 0.85f;
 
 					CLAY(CLAY_ID("DraggedPiece"), {
@@ -505,6 +505,8 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 		}
 
 		case SDL_EVENT_MOUSE_WHEEL: {
+			// Dont really need this, but maybe will IDK and IDC
+			// Just Clay needs this so f*ck it
 			Clay_UpdateScrollContainers(true, Clay_Vector2{ event->wheel.x, event->wheel.y }, 0.01f);
 			break;
 		}
