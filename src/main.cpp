@@ -1,3 +1,17 @@
+// TODO:
+// - [x] Board Setup
+// - [x] Chess Piece Rendering
+// - [x] Drag / Select Moves option
+// - [x] Allow 1 move per play on each side, flip board depending on whose's turn
+// - [ ] On selecting piece, show and allow only valid moves
+// 	- [ ] Rook Moves
+// 	- [x] Knight Moves
+// 	- [ ] Bishop Moves
+// 	- [ ] Queen Moves: Rook + Bishop
+// 	- [ ] King Moves, castles + block all other piece's move if it results in check ...
+// 	- [ ] Pawn Moves: en pasant
+// 	- [ ] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
+// - [x] Render Valid Moves in UI
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
@@ -50,6 +64,11 @@ namespace App {
 
 			uint64_t boardData[4]; // 1 nibble for each square
 
+			bool whiteCanCastleKingSide;
+			bool whiteCanCastleQueenSide;
+			bool blackCanCastleKingSide;
+			bool blackCanCastleQueenSide;
+
 			inline void setPiece(int square, uint8_t piece_details) {
 				// Explanation:
 				// 	uint64 has 16x4-bits
@@ -71,27 +90,78 @@ namespace App {
 				if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
 					return false;
 				}
+				return (getValidMoves(from) & (0b1ULL << (to - 1))) != 0;
+			}
 
-				uint8_t pieceDetails = PieceDetails(from);
-				uint8_t targetPieceDetails = PieceDetails(to);
+			uint64_t generatePawnMoves(uint8_t square) {
+				uint64_t validMoves = 0;
+				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+				return validMoves;
+			}
 
-				uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
-				uint8_t pieceType = GET_PIECE_TYPE(pieceDetails);
+			uint64_t generateRookMoves(uint8_t square) {
+				uint64_t validMoves = 0;
+				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+				return validMoves;
+			}
 
-				uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
-				uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceColor);
+			uint64_t generateKnightMoves(uint8_t square) {
+				uint64_t validMoves = 0;
 
-				// If own's piece, select that piece and disallow
-				// 	Because EMPTY and BLACK both have same value, you have to check if its not empty:
-				if (targetPieceColor == pieceColor && targetPieceDetails != EMPTY) {
-					return false;
+				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+
+				// Convert 1-based flat square [1, 64] to 0-based 2D coordinates [0, 7]
+				int idx = square - 1;
+				int row = idx / 8;
+				int col = idx % 8;
+
+				// All possible knight moves (relative offsets)
+				int knightOffsets[8][2] = {
+					{-2, -1}, {-2, +1},
+					{-1, -2}, {-1, +2},
+					{+1, -2}, {+1, +2},
+					{+2, -1}, {+2, +1}
+				};
+
+				for (int i = 0; i < 8; i++) {
+					int newRow = row + knightOffsets[i][0];
+					int newCol = col + knightOffsets[i][1];
+
+					// Boundary check: Ensure destination is on the 8x8 board
+					if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+						// Convert 2D coordinates back to 1-based flat square index
+						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
+
+						uint8_t targetPieceDetails = PieceDetails(targetSquare);
+						uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+						uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
+						if (targetPieceType == EMPTY || targetPieceColor != pieceColor) {
+							validMoves |= (1ULL << (targetSquare - 1));
+						}
+					}
 				}
 
-				// Check if path between TO and FROM is valid or not
-				// Caveet: Knight is f*cking with me
-
-				return true;
+				return validMoves;
 			}
+
+			uint64_t generateBishopMoves(uint8_t square) {
+				uint64_t validMoves = 0;
+				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+				return validMoves;
+			}
+
+			uint64_t generateQueenMoves(uint8_t square) {
+				uint64_t validMoves = 0;
+				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+				return validMoves;
+			}
+
+			uint64_t generateKingMoves(uint8_t square) {
+				uint64_t validMoves = 0;
+				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+				return validMoves;
+			}
+
 		public:
 			bool whites_turn_to_move;
 
@@ -171,7 +241,60 @@ namespace App {
 				setPiece(63, KNIGHT | BLACK);
 				setPiece(64, ROOK | BLACK);
 
-				whites_turn_to_move = true;
+				whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
+			}
+
+			uint64_t getValidMoves(uint8_t square) {
+				uint64_t validMoves;
+
+				// Calculate valid moves:
+				uint8_t pieceDetails = PieceDetails(square);
+				uint8_t pieceType = GET_PIECE_TYPE(pieceDetails), pieceColor = GET_PIECE_COLOR(pieceDetails);
+
+				switch (pieceType) {
+					case PAWN: {
+						validMoves = generatePawnMoves(square);
+						break;
+					}
+
+					case ROOK: {
+						validMoves = generateRookMoves(square);
+						break;
+					}
+
+					case KNIGHT: {
+						validMoves = generateKnightMoves(square);
+						break;
+					}
+
+					case BISHOP: {
+						validMoves = generateBishopMoves(square);
+						break;
+					}
+
+					case QUEEN: {
+						validMoves = generateQueenMoves(square);
+						break;
+					}
+
+					case KING: {
+						validMoves = generateKingMoves(square);
+						break;
+					}
+
+					case EMPTY:
+					default: {
+						validMoves = 0;
+						break;
+					}
+				}
+
+				// Validate if the move is possible or not i.e
+				// - will moving the piece cause check
+				// - will moving the piece block check
+				// Basically look into future XD
+
+				return validMoves;
 			}
 	};
 
@@ -278,12 +401,25 @@ namespace Clay {
 	void __ChessBoard__(App::AppState &appState) {
 		constexpr Clay_Color COLOR_BLACK = {181, 136, 99, 255};
 		constexpr Clay_Color COLOR_WHITE = {240, 217, 181, 255};
-		Clay_Color COLOR_WHITE_SQUARE = COLOR_WHITE;
-		Clay_Color COLOR_DARK_SQUARE = COLOR_BLACK;
-		Clay_Color COLOR_CHESS_BOARD_BG = {100, 100, 100, 255};
+		constexpr Clay_Color COLOR_WHITE_SQUARE = COLOR_WHITE;
+		constexpr Clay_Color COLOR_DARK_SQUARE = COLOR_BLACK;
+		constexpr Clay_Color COLOR_VALID_CAPTURE = {
+			(COLOR_DARK_SQUARE.r + COLOR_WHITE_SQUARE.r) / 2,
+			(COLOR_DARK_SQUARE.g + COLOR_WHITE_SQUARE.g) / 2,
+			(COLOR_DARK_SQUARE.b + COLOR_WHITE_SQUARE.b) / 2,
+			(COLOR_DARK_SQUARE.a + COLOR_WHITE_SQUARE.a) / 2,
+		};
+		constexpr Clay_Color COLOR_VALID_DOT = {255, 255, 255, 255};
+		constexpr Clay_Color COLOR_CHESS_BOARD_BG = {100, 100, 100, 255};
+
 
 		float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
 		float squareSize = (boardSize - (BOARD_OUTER_PADDING * 2.0f)) / 8.0f;
+
+		uint64_t validMoves = 0;
+		if (appState.selectedSquare >= 1 && appState.selectedSquare <= 64) {
+			validMoves = appState.chessBoard.getValidMoves(appState.selectedSquare);
+		}
 
 		CLAY(CLAY_ID("Board"), {
 			.layout = {
@@ -315,10 +451,13 @@ namespace Clay {
 
 						uint8_t piece = appState.chessBoard.PieceDetails(squareIndex);
 						bool isSelected = (squareIndex == appState.selectedSquare);
+						bool isValidMove = (validMoves & (1ULL << (squareIndex - 1))) != 0;
 
 						Clay_Color squareColor = isLight ? COLOR_WHITE_SQUARE : COLOR_DARK_SQUARE;
 						if (isSelected) {
 							squareColor = { 255, 255, 100, 255 }; // Yellow highlight
+						} else if (isValidMove && piece != App::ChessEngine::EMPTY) {
+							squareColor = COLOR_VALID_CAPTURE;
 						}
 
 						CLAY(CLAY_IDI("Column", squareIndex), {
@@ -343,6 +482,16 @@ namespace Clay {
 										.image = { .imageData = pieceTexture }
 									});
 								}
+							}
+
+							// Render a subtle UI dot element for valid moves on empty squares
+							if (isValidMove && piece == App::ChessEngine::EMPTY) {
+								float dotSize = squareSize * 0.3f; // Make it a small centered circle
+								CLAY(CLAY_IDI("MoveDot", squareIndex), {
+									.layout = { .sizing = { .width = CLAY_SIZING_FIXED(dotSize), .height = CLAY_SIZING_FIXED(dotSize) } },
+									.backgroundColor = COLOR_VALID_DOT,
+									.cornerRadius = CLAY_CORNER_RADIUS(dotSize / 2.0f) // Perfect circle
+								});
 							}
 						}
 
@@ -516,9 +665,9 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 
 				if (sq != 0) {
 					if (appState->selectedSquare == 0) {
-						uint8_t piece = appState->chessBoard.PieceDetails(sq);
-						if (piece != App::ChessEngine::EMPTY) {
-							bool isWhitePiece = (GET_PIECE_COLOR(piece) == App::ChessEngine::WHITE);
+						uint8_t pieceDetails = appState->chessBoard.PieceDetails(sq);
+						if (GET_PIECE_TYPE(pieceDetails) != App::ChessEngine::EMPTY) {
+							bool isWhitePiece = (GET_PIECE_COLOR(pieceDetails) == App::ChessEngine::WHITE);
 							if (isWhitePiece == appState->chessBoard.whites_turn_to_move) {
 								appState->selectedSquare = sq;
 								appState->isDragging = true;
