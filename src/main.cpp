@@ -64,11 +64,6 @@ namespace App {
 
 			uint64_t boardData[4]; // 1 nibble for each square
 
-			bool whiteCanCastleKingSide;
-			bool whiteCanCastleQueenSide;
-			bool blackCanCastleKingSide;
-			bool blackCanCastleQueenSide;
-
 			inline void setPiece(int square, uint8_t piece_details) {
 				// Explanation:
 				// 	uint64 has 16x4-bits
@@ -85,12 +80,78 @@ namespace App {
 				boardData[arrayIdx] |= ((uint64_t)(piece_details & 0xFULL) << bitOffset); // Set
 			}
 
-			inline bool isMoveValid(int from, int to) {
-				// Valid Square or not:
+			enum MoveFlags : uint16_t {
+				FLAG_QUIET             = 0x0000,
+				FLAG_DOUBLE_PAWN_PUSH  = 0x1000,
+				FLAG_KING_CASTLE       = 0x2000,
+				FLAG_QUEEN_CASTLE      = 0x3000,
+
+				FLAG_CAPTURE           = 0x4000,
+				FLAG_EN_PASSANT        = 0x5000,
+
+				FLAG_PROMOTION_KNIGHT  = 0x8000,
+				FLAG_PROMOTION_BISHOP  = 0x9000,
+				FLAG_PROMOTION_ROOK    = 0xA000,
+				FLAG_PROMOTION_QUEEN   = 0xB000,
+
+				FLAG_PROMPT_CAPT_KNIGHT = 0xC000,
+				FLAG_PROMPT_CAPT_BISHOP = 0xD000,
+				FLAG_PROMPT_CAPT_ROOK   = 0xE000,
+				FLAG_PROMPT_CAPT_QUEEN  = 0xF000,
+
+				FLAG_INVALID           = 0xFFFF
+			};
+
+			inline uint16_t moveDetails(int from, int to) {
 				if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
-					return false;
+					return FLAG_INVALID;
 				}
-				return (getValidMoves(from) & (0b1ULL << (to - 1))) != 0;
+
+				uint8_t fromDetails = PieceDetails(from);
+				uint8_t toDetails = PieceDetails(to);
+
+				if (GET_PIECE_TYPE(fromDetails) == EMPTY) {
+					return FLAG_INVALID;
+				}
+
+				if (toDetails != EMPTY && GET_PIECE_COLOR(fromDetails) == GET_PIECE_COLOR(toDetails)) {
+					return FLAG_INVALID;
+				}
+
+				if ((getValidMoves(from) & (1ULL << (to - 1))) == 0) {
+					return FLAG_INVALID;
+				}
+
+				uint16_t flag = FLAG_QUIET;
+				bool isCapture = (toDetails != EMPTY);
+				uint8_t pieceType = GET_PIECE_TYPE(fromDetails);
+
+				if (pieceType == PAWN) {
+					int fromRow = (from - 1) / 8;
+					int toRow = (to - 1) / 8;
+					int fromCol = (from - 1) % 8;
+					int toCol = (to - 1) % 8;
+
+					if (std::abs(toRow - fromRow) == 2) {
+						flag = FLAG_DOUBLE_PAWN_PUSH;
+					} else if (toCol != fromCol && toDetails == EMPTY) {
+						flag = FLAG_EN_PASSANT;
+					} else if (toRow == 0 || toRow == 7) {
+						flag = isCapture ? FLAG_PROMPT_CAPT_QUEEN : FLAG_PROMOTION_QUEEN;
+					} else if (isCapture) {
+						flag = FLAG_CAPTURE;
+					}
+				} else if (pieceType == KING) {
+					int diff = to - from;
+					if (diff == 2) flag = FLAG_KING_CASTLE;
+					else if (diff == -2) flag = FLAG_QUEEN_CASTLE;
+					else if (isCapture) flag = FLAG_CAPTURE;
+				} else {
+					if (isCapture) flag = FLAG_CAPTURE;
+				}
+
+				// Returns packed layout: [4-bit flag] [6-bit from square] [6-bit to square]
+				return flag | (((from - 1) & 0x3F) << 6) | ((to - 1) & 0x3F);
 			}
 
 			uint64_t generatePawnMoves(uint8_t square) {
@@ -247,6 +308,12 @@ namespace App {
 		public:
 			bool whites_turn_to_move;
 
+			bool whiteCanCastleKingSide;
+			bool whiteCanCastleQueenSide;
+			bool blackCanCastleKingSide;
+			bool blackCanCastleQueenSide;
+			int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
+
 			enum: uint8_t {
 				// 4 bits used:
 				// 	abcd
@@ -288,14 +355,60 @@ namespace App {
 			}
 
 			bool MovePiece(int from, int to) {
-				// can be moved? True: False
-				if (!isMoveValid(from, to)){
+				uint16_t packedMove = moveDetails(from, to);
+				if (packedMove == FLAG_INVALID) {
 					return false;
 				}
 
-				uint8_t piece = PieceDetails(from);
-				setPiece(to, piece);
+				uint16_t flag = packedMove & 0xF000;
+				uint8_t pieceDetails = PieceDetails(from);
+				int nextEnPassant = 0;
+
+				// Handle special cases first:
+				if (flag == FLAG_EN_PASSANT) {
+					int epIdx = ((from - 1) / 8) * 8 + ((to - 1) % 8);
+					setPiece(epIdx + 1, EMPTY);
+				} else if (flag == FLAG_DOUBLE_PAWN_PUSH) {
+					nextEnPassant = (from + to) / 2;
+				} else if (flag == FLAG_KING_CASTLE) {
+					setPiece(to - 1, PieceDetails(to + 1));
+					setPiece(to + 1, EMPTY);
+				} else if (flag == FLAG_QUEEN_CASTLE) {
+					setPiece(to + 1, PieceDetails(to - 2));
+					setPiece(to - 2, EMPTY);
+				}
+
+				// Handle promotion
+				if (flag >= FLAG_PROMOTION_KNIGHT) {
+					uint8_t color = GET_PIECE_COLOR(pieceDetails);
+					if (flag == FLAG_PROMOTION_QUEEN || flag == FLAG_PROMPT_CAPT_QUEEN) pieceDetails = QUEEN | color;
+					else if (flag == FLAG_PROMOTION_ROOK || flag == FLAG_PROMPT_CAPT_ROOK) pieceDetails = ROOK | color;
+					else if (flag == FLAG_PROMOTION_BISHOP || flag == FLAG_PROMPT_CAPT_BISHOP) pieceDetails = BISHOP | color;
+					else if (flag == FLAG_PROMOTION_KNIGHT || flag == FLAG_PROMPT_CAPT_KNIGHT) pieceDetails = KNIGHT | color;
+				}
+
+				// Update castling rights if Kings or Rooks move, or if a Rook is captured
+				if (from == 5) { // White King
+					whiteCanCastleKingSide = false;
+					whiteCanCastleQueenSide = false;
+				} else if (from == 61) { // Black King
+					blackCanCastleKingSide = false;
+					blackCanCastleQueenSide = false;
+				}
+
+				// Update rights if a rook moves from its starting position or is captured on its starting position
+				if (from == 1 || to == 1) whiteCanCastleQueenSide = false;
+				if (from == 8 || to == 8) whiteCanCastleKingSide = false;
+				if (from == 57 || to == 57) blackCanCastleQueenSide = false;
+				if (from == 64 || to == 64) blackCanCastleKingSide = false;
+
+				// Apply the structural board changes
+				setPiece(to, pieceDetails);
 				setPiece(from, EMPTY);
+
+				// Save the en passant state (resets to 0 if no double pawn push occurred)
+				enPasantSquare = nextEnPassant;
+
 				return true;
 			}
 
