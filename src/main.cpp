@@ -509,6 +509,22 @@ namespace App {
 				return false;
 			}
 
+			bool hasLegalMoves(uint8_t color) {
+				for (uint8_t i = 1; i <= 64; ++i) {
+					uint8_t pieceDetails = PieceDetails(i);
+					// Skip empty squares and enemy pieces
+					if (GET_PIECE_TYPE(pieceDetails) == EMPTY || GET_PIECE_COLOR(pieceDetails) != color) {
+						continue;
+					}
+
+					// If any piece has at least one valid move, the player can move
+					if (getValidMoves(i) != 0) {
+						return true;
+					}
+				}
+				return false;
+			}
+
 			public:
 
 			bool whites_turn_to_move;
@@ -535,6 +551,14 @@ namespace App {
 
 				uint8_t enemyColor = (color == WHITE) ? BLACK : WHITE;
 				return isKingAttached(kingSquare, enemyColor);
+			}
+
+			bool isCheckmate(uint8_t color) {
+				return isInCheck(color) && !hasLegalMoves(color);
+			}
+
+			bool isStalemate(uint8_t color) {
+				return !isInCheck(color) && !hasLegalMoves(color);
 			}
 
 			enum: uint8_t {
@@ -768,6 +792,7 @@ namespace App {
 		struct Options {
 			int windowWidth = 800;
 			int windowHeight = 800;
+			bool flipBoardOnMoveSwitch = false;
 
 			#ifndef FPS
 			bool vsync = true;
@@ -897,10 +922,10 @@ namespace Clay {
 				}) {
 					for (int col = 0; col < 8; ++col) {
 						bool isWhitePerspective = appState.chessBoard.whites_turn_to_move;
-
 						// If black's turn, flip indices
-						int displayRow = isWhitePerspective ? row : (7 - row);
-						int displayCol = isWhitePerspective ? col : (7 - col);
+						// If flipBoardOnMoveSwitch flag set true only
+						int displayRow = (isWhitePerspective || !appState.Options.flipBoardOnMoveSwitch) ? row : (7 - row);
+						int displayCol = (isWhitePerspective || !appState.Options.flipBoardOnMoveSwitch) ? col : (7 - col);
 
 						bool isLight = (displayRow + displayCol) % 2 == 0;
 						int squareIndex = (7 - displayRow) * 8 + displayCol + 1;
@@ -1086,6 +1111,27 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 	return SDL_APP_CONTINUE;
 }
 
+inline void MovePieces(App::AppState *appState, int sq) {
+	if (appState->chessBoard.MovePiece(appState->selectedSquare, sq)) {
+		// TODO: Move is valid so save to a global data set describing state of the game
+		appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
+
+		// Evaluate game over conditions for the player whose turn it now is
+		uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
+
+		if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
+			// TODO: Update game state to freeze board / show victory UI
+			SDL_Log("Game Over: Checkmate!");
+		} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
+			// TODO: Update game state to freeze board / show draw UI
+			SDL_Log("Game Over: Stalemate!");
+		}
+	}
+	// TODO: Which version I need:
+	// 	if the line is added inside the prev if, on wrong move selection off
+	appState->selectedSquare = 0;
+}
+
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 	auto *appState = static_cast<App::AppState*>(appstate);
 
@@ -1119,7 +1165,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 		case SDL_EVENT_MOUSE_BUTTON_DOWN: {
 			if (event->button.button == SDL_BUTTON_LEFT) {
 				appState->mouseLeftDown = true;
-				int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move);
+				int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move || !appState->Options.flipBoardOnMoveSwitch);
 
 				if (sq != 0) {
 					if (appState->selectedSquare == 0) {
@@ -1135,14 +1181,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 						if (sq == appState->selectedSquare) {
 							appState->isDragging = true;
 						} else {
-							if (appState->chessBoard.MovePiece(appState->selectedSquare, sq)) {
-								// TODO: Move is valid so save to a global data set describing state of the game
-								appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
-							}
-
-							// TODO: Which version I need:
-							// 	if the line is added inside the prev if, on wrong move selection off
-							appState->selectedSquare = 0;
+							MovePieces(appState, sq);
 						}
 					}
 				} else {
@@ -1157,14 +1196,10 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 				appState->mouseLeftDown = false;
 				if (appState->isDragging) {
 					appState->isDragging = false;
-					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move);
+					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move || !appState->Options.flipBoardOnMoveSwitch);
 
 					if (sq != 0 && sq != appState->selectedSquare) {
-						if (appState->chessBoard.MovePiece(appState->selectedSquare, sq)) {
-							// TODO: Move is valid so save to a global data set describing state of the game
-							appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
-						}
-						appState->selectedSquare = 0;
+						MovePieces(appState, sq);
 					}
 				}
 			}
