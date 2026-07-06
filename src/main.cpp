@@ -4,10 +4,10 @@
 // - [x] Drag / Select Moves option
 // - [x] Allow 1 move per play on each side, flip board depending on whose's turn
 // - [ ] On selecting piece, show and allow only valid moves
-// 	- [ ] Rook Moves
+// 	- [x] Rook Moves
 // 	- [x] Knight Moves
-// 	- [ ] Bishop Moves
-// 	- [ ] Queen Moves: Rook + Bishop
+// 	- [x] Bishop Moves
+// 	- [x] Queen Moves: Rook + Bishop
 // 	- [ ] King Moves, castles + block all other piece's move if it results in check ...
 // 	- [ ] Pawn Moves: en pasant
 // 	- [ ] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
@@ -102,6 +102,47 @@ namespace App {
 			uint64_t generateRookMoves(uint8_t square) {
 				uint64_t validMoves = 0;
 				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+
+				int idx = square - 1;
+				int row = idx / 8;
+				int col = idx % 8;
+
+				int directions[4][2] = {
+					// Up, Down, Left, Right
+					{-1,  0},
+					{ 1,  0},
+					{ 0, -1},
+					{ 0,  1}
+				};
+				// Algo: Basically, recursively search in said direction until you hit edge or board or some other piece
+				for (int i = 0; i < 4; i++) {
+					int dRow = directions[i][0];
+					int dCol = directions[i][1];
+
+					int newRow = row + dRow;
+					int newCol = col + dCol;
+
+					// Slide along the ray
+					while (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
+						uint8_t targetPieceDetails = PieceDetails(targetSquare);
+						uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+
+						if (targetPieceType == EMPTY) {
+							validMoves |= (1ULL << (targetSquare - 1));
+						} else {
+							// Hit a piece: check if it's an enemy piece to allow capture
+							uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
+							if (targetPieceColor != pieceColor) {
+								validMoves |= (1ULL << (targetSquare - 1));
+							}
+							break; // Blocked! Stop sliding in this direction
+						}
+
+						newRow += dRow;
+						newCol += dCol;
+					}
+				}
 				return validMoves;
 			}
 
@@ -147,13 +188,54 @@ namespace App {
 			uint64_t generateBishopMoves(uint8_t square) {
 				uint64_t validMoves = 0;
 				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+
+				// Convert 1-based flat square [1, 64] to 0-based 2D coordinates [0, 7]
+				int idx = square - 1;
+				int row = idx / 8;
+				int col = idx % 8;
+
+				// 4 Diagonal directions: {row_offset, col_offset}
+				int directions[4][2] = {
+					{-1, -1}, // Top-Left
+					{-1,  1}, // Top-Right
+					{ 1, -1}, // Bottom-Left
+					{ 1,  1}  // Bottom-Right
+				};
+
+				for (int i = 0; i < 4; i++) {
+					int dRow = directions[i][0];
+					int dCol = directions[i][1];
+
+					int newRow = row + dRow;
+					int newCol = col + dCol;
+
+					// Slide along the ray
+					while (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
+						uint8_t targetPieceDetails = PieceDetails(targetSquare);
+						uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+
+						if (targetPieceType == EMPTY) {
+							validMoves |= (1ULL << (targetSquare - 1));
+						} else {
+							// Hit a piece: check if it's an enemy piece to allow capture
+							uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
+							if (targetPieceColor != pieceColor) {
+								validMoves |= (1ULL << (targetSquare - 1));
+							}
+							break; // Blocked! Stop sliding in this direction
+						}
+
+						newRow += dRow;
+						newCol += dCol;
+					}
+				}
+
 				return validMoves;
 			}
 
 			uint64_t generateQueenMoves(uint8_t square) {
-				uint64_t validMoves = 0;
-				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
-				return validMoves;
+				return generateBishopMoves(square) | generateRookMoves(square);
 			}
 
 			uint64_t generateKingMoves(uint8_t square) {
@@ -399,18 +481,18 @@ namespace Clay {
 	}
 
 	void __ChessBoard__(App::AppState &appState) {
+		constexpr Clay_Color COLOR_CHESS_BOARD_BG = {100, 100, 100, 255};
 		constexpr Clay_Color COLOR_BLACK = {181, 136, 99, 255};
 		constexpr Clay_Color COLOR_WHITE = {240, 217, 181, 255};
 		constexpr Clay_Color COLOR_WHITE_SQUARE = COLOR_WHITE;
 		constexpr Clay_Color COLOR_DARK_SQUARE = COLOR_BLACK;
 		constexpr Clay_Color COLOR_VALID_CAPTURE = {
 			(COLOR_DARK_SQUARE.r + COLOR_WHITE_SQUARE.r) / 2,
-			(COLOR_DARK_SQUARE.g + COLOR_WHITE_SQUARE.g) / 2,
-			(COLOR_DARK_SQUARE.b + COLOR_WHITE_SQUARE.b) / 2,
+			50,
+			50,
 			(COLOR_DARK_SQUARE.a + COLOR_WHITE_SQUARE.a) / 2,
 		};
 		constexpr Clay_Color COLOR_VALID_DOT = {255, 255, 255, 255};
-		constexpr Clay_Color COLOR_CHESS_BOARD_BG = {100, 100, 100, 255};
 
 
 		float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
@@ -465,7 +547,7 @@ namespace Clay {
 								.sizing = { .width = CLAY_SIZING_FIXED(squareSize), .height = CLAY_SIZING_FIXED(squareSize) },
 								.childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER }
 							},
-							.backgroundColor = squareColor
+							.backgroundColor = squareColor,
 						}) {
 							// Only render the piece if it exists AND is not actively being dragged
 							if (piece != App::ChessEngine::EMPTY && !(isSelected && appState.isDragging)) {
