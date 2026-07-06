@@ -8,7 +8,7 @@
 // 	- [x] Knight Moves
 // 	- [x] Bishop Moves
 // 	- [x] Queen Moves: Rook + Bishop
-// 	- [ ] King Moves, castles + block all other piece's move if it results in check ...
+// 	- [x] King Moves, castles + block all other piece's move if it results in check ...
 // 	- [x] Pawn Moves: en pasant
 // 	- [ ] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
 // - [x] Render Valid Moves in UI
@@ -357,11 +357,62 @@ namespace App {
 
 			uint64_t generateKingMoves(uint8_t square) {
 				uint64_t validMoves = 0;
-				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+				uint8_t pieceDetails = PieceDetails(square);
+				uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
+
+				int idx = square - 1;
+				int row = idx / 8;
+				int col = idx % 8;
+
+				// Standard 8 directions for standard King movement
+				int kingOffsets[8][2] = {
+					{-1, -1}, {-1, 0}, {-1, 1},
+					{ 0, -1},          { 0, 1},
+					{ 1, -1}, { 1, 0}, { 1, 1}
+				};
+
+				for (int i = 0; i < 8; i++) {
+					int newRow = row + kingOffsets[i][0];
+					int newCol = col + kingOffsets[i][1];
+
+					if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
+						uint8_t targetPiece = PieceDetails(targetSquare);
+
+						if (targetPiece == EMPTY || GET_PIECE_COLOR(targetPiece) != pieceColor) {
+							validMoves |= (1ULL << (targetSquare - 1));
+						}
+					}
+				}
+
+				// Castling moves: checks path emptiness and active rights
+				// Redundancy of checking cause, I am already checking during setting flags for this but still good to have double safe guard, subject to change later on.
+				if (pieceColor == WHITE && square == 5) {
+					// Kingside Castling
+					if (whiteCanCastleKingSide && PieceDetails(6) == EMPTY && PieceDetails(7) == EMPTY) {
+						validMoves |= (1ULL << 6); // Targets Square 7 (g1)
+					}
+
+					// Queenside Castling
+					if (whiteCanCastleQueenSide && PieceDetails(4) == EMPTY && PieceDetails(3) == EMPTY && PieceDetails(2) == EMPTY) {
+						validMoves |= (1ULL << 2); // Targets Square 3 (c1)
+					}
+				} else if (pieceColor == BLACK && square == 61) {
+					// Kingside Castling
+					if (blackCanCastleKingSide && PieceDetails(62) == EMPTY && PieceDetails(63) == EMPTY) {
+						validMoves |= (1ULL << 62); // Targets Square 63 (g8)
+					}
+
+					// Queenside Castling
+					if (blackCanCastleQueenSide && PieceDetails(60) == EMPTY && PieceDetails(59) == EMPTY && PieceDetails(58) == EMPTY) {
+						validMoves |= (1ULL << 58); // Targets Square 59 (c8)
+					}
+				}
+
 				return validMoves;
 			}
 
-		public:
+			public:
 			bool whites_turn_to_move;
 
 			bool whiteCanCastleKingSide;
