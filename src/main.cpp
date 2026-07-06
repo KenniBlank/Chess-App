@@ -10,7 +10,7 @@
 // 	- [x] Queen Moves: Rook + Bishop
 // 	- [x] King Moves, castles + block all other piece's move if it results in check ...
 // 	- [x] Pawn Moves: en pasant
-// 	- [ ] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
+// 	- [x] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
 // - [x] Render Valid Moves in UI
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
@@ -359,6 +359,7 @@ namespace App {
 				uint64_t validMoves = 0;
 				uint8_t pieceDetails = PieceDetails(square);
 				uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
+				uint8_t enemyColor = (pieceColor == WHITE) ? BLACK : WHITE;
 
 				int idx = square - 1;
 				int row = idx / 8;
@@ -385,31 +386,146 @@ namespace App {
 					}
 				}
 
-				// Castling moves: checks path emptiness and active rights
-				// Redundancy of checking cause, I am already checking during setting flags for this but still good to have double safe guard, subject to change later on.
-				if (pieceColor == WHITE && square == 5) {
-					// Kingside Castling
-					if (whiteCanCastleKingSide && PieceDetails(6) == EMPTY && PieceDetails(7) == EMPTY) {
-						validMoves |= (1ULL << 6); // Targets Square 7 (g1)
-					}
+				// Check if king is actively being attached
+				if (!isKingAttached(square, enemyColor)) {
+					// Castling moves: checks path emptiness and active rights
+					// Redundancy of checking cause, I am already checking during setting flags for this but still good to have double safe guard, subject to change later on.
+					if (pieceColor == WHITE && square == 5) {
+						// Kingside Castling
+						if (whiteCanCastleKingSide && PieceDetails(6) == EMPTY && PieceDetails(7) == EMPTY) {
+							validMoves |= (1ULL << 6); // Targets Square 7 (g1)
+						}
 
-					// Queenside Castling
-					if (whiteCanCastleQueenSide && PieceDetails(4) == EMPTY && PieceDetails(3) == EMPTY && PieceDetails(2) == EMPTY) {
-						validMoves |= (1ULL << 2); // Targets Square 3 (c1)
-					}
-				} else if (pieceColor == BLACK && square == 61) {
-					// Kingside Castling
-					if (blackCanCastleKingSide && PieceDetails(62) == EMPTY && PieceDetails(63) == EMPTY) {
-						validMoves |= (1ULL << 62); // Targets Square 63 (g8)
-					}
+						// Queenside Castling
+						if (whiteCanCastleQueenSide && PieceDetails(4) == EMPTY && PieceDetails(3) == EMPTY && PieceDetails(2) == EMPTY) {
+							validMoves |= (1ULL << 2); // Targets Square 3 (c1)
+						}
+					} else if (pieceColor == BLACK && square == 61) {
+						// Kingside Castling
+						if (blackCanCastleKingSide && PieceDetails(62) == EMPTY && PieceDetails(63) == EMPTY) {
+							validMoves |= (1ULL << 62); // Targets Square 63 (g8)
+						}
 
-					// Queenside Castling
-					if (blackCanCastleQueenSide && PieceDetails(60) == EMPTY && PieceDetails(59) == EMPTY && PieceDetails(58) == EMPTY) {
-						validMoves |= (1ULL << 58); // Targets Square 59 (c8)
+						// Queenside Castling
+						if (blackCanCastleQueenSide && PieceDetails(60) == EMPTY && PieceDetails(59) == EMPTY && PieceDetails(58) == EMPTY) {
+							validMoves |= (1ULL << 58); // Targets Square 59 (c8)
+						}
 					}
 				}
 
 				return validMoves;
+			}
+
+			bool isKingAttached(int square, uint8_t enemyColor) {
+				int idx = square - 1;
+				int row = idx / 8;
+				int col = idx % 8;
+
+				// 1. Check for Knight attacks
+				int knightOffsets[8][2] = {
+					{-2, -1}, {-2, 1}, {-1, -2}, {-1, 2},
+					{1, -2},  {1, 2},  {2, -1},  {2, 1}
+				};
+				for (int i = 0; i < 8; i++) {
+					int r = row + knightOffsets[i][0];
+					int c = col + knightOffsets[i][1];
+					if (r >= 0 && r < 8 && c >= 0 && c < 8) {
+						uint8_t p = PieceDetails(r * 8 + c + 1);
+						if (GET_PIECE_TYPE(p) == KNIGHT && GET_PIECE_COLOR(p) == enemyColor) {
+							return true;
+						}
+					}
+				}
+
+				// 2. Check for straight-line attacks (Rooks / Queens)
+				int rookDirs[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+				for (int i = 0; i < 4; i++) {
+					int r = row + rookDirs[i][0];
+					int c = col + rookDirs[i][1];
+					while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+						uint8_t p = PieceDetails(r * 8 + c + 1);
+						if (p != EMPTY) {
+							if (GET_PIECE_COLOR(p) == enemyColor &&
+								(GET_PIECE_TYPE(p) == ROOK || GET_PIECE_TYPE(p) == QUEEN)) {
+									return true;
+								}
+							break; // Blocked by another piece
+						}
+						r += rookDirs[i][0];
+						c += rookDirs[i][1];
+					}
+				}
+
+				// 3. Check for diagonal attacks (Bishops / Queens)
+				int bishopDirs[4][2] = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
+				for (int i = 0; i < 4; i++) {
+					int r = row + bishopDirs[i][0];
+					int c = col + bishopDirs[i][1];
+					while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+						uint8_t p = PieceDetails(r * 8 + c + 1);
+						if (p != EMPTY) {
+							if (GET_PIECE_COLOR(p) == enemyColor &&
+								(GET_PIECE_TYPE(p) == BISHOP || GET_PIECE_TYPE(p) == QUEEN)) {
+									return true;
+								}
+							break; // Blocked by another piece
+						}
+						r += bishopDirs[i][0];
+						c += bishopDirs[i][1];
+					}
+				}
+
+				// 4. Check for Pawn attacks
+				// Enemy white pawns attack from the row below (row - 1); black pawns attack from above (row + 1)
+				int pawnRow = (enemyColor == WHITE) ? row - 1 : row + 1;
+				if (pawnRow >= 0 && pawnRow < 8) {
+					int pawnCols[2] = {col - 1, col + 1};
+					for (int i = 0; i < 2; i++) {
+						int pCol = pawnCols[i];
+						if (pCol >= 0 && pCol < 8) {
+							uint8_t p = PieceDetails(pawnRow * 8 + pCol + 1);
+							if (GET_PIECE_TYPE(p) == PAWN && GET_PIECE_COLOR(p) == enemyColor) {
+								return true;
+							}
+						}
+					}
+				}
+
+				// 5. Check for adjacent enemy King attacks
+				for (int dr = -1; dr <= 1; dr++) {
+					for (int dc = -1; dc <= 1; dc++) {
+						if (dr == 0 && dc == 0) continue;
+						int r = row + dr;
+						int c = col + dc;
+						if (r >= 0 && r < 8 && c >= 0 && c < 8) {
+							uint8_t p = PieceDetails(r * 8 + c + 1);
+							if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == enemyColor) {
+								return true;
+							}
+						}
+					}
+				}
+
+				return false;
+			}
+
+
+			bool isInCheck(uint8_t color) {
+				int kingSquare = 0;
+				for (int i = 1; i <= 64; i++) {
+					uint8_t p = PieceDetails(i);
+					if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == color) {
+						kingSquare = i;
+						break;
+					}
+				}
+
+				if (kingSquare == 0) {
+					return false;
+				}
+
+				uint8_t enemyColor = (color == WHITE) ? BLACK : WHITE;
+				return isKingAttached(kingSquare, enemyColor);
 			}
 
 			public:
@@ -596,9 +712,52 @@ namespace App {
 				// - will moving the piece block check
 				// Basically look into future XD
 
-				return validMoves;
+				// Filter legal moves by simulating them
+				// Why simulate:
+				// 	Cause I can't find any other solution
+				// 	The problem: can't find if doing said move will not result in check
+				// 	and cause 64 only square, the total worst case calculation should be pretty small (I hope XD)
+				// TODO: find faster, better solution, maybe parallelism but that is not the best I think
+				uint64_t legalMoves = 0;
+				for (int toIdx = 0; toIdx < 64; ++toIdx) {
+					if ((validMoves & (1ULL << toIdx)) == 0) continue;
+
+					uint8_t toSquare = toIdx + 1;
+					uint8_t originalToPiece = PieceDetails(toSquare);
+
+					// Track state for en passant simulations
+					uint8_t epPawnSquare = 0;
+					uint8_t originalEpPiece = EMPTY;
+					if (pieceType == PAWN && toSquare == enPasantSquare) {
+						int fromCol = (square - 1) % 8;
+						int toCol = toIdx % 8;
+						if (fromCol != toCol && originalToPiece == EMPTY) {
+							epPawnSquare = ((square - 1) / 8) * 8 + toCol + 1;
+							originalEpPiece = PieceDetails(epPawnSquare);
+							setPiece(epPawnSquare, EMPTY);
+						}
+					}
+
+					// Execute pseudo-move
+					setPiece(toSquare, pieceDetails);
+					setPiece(square, EMPTY);
+
+					// Check if our king is safe after this move
+					if (!isInCheck(pieceColor)) {
+						legalMoves |= (1ULL << toIdx);
+					}
+
+					// Revert board state back to normal
+					setPiece(square, pieceDetails);
+					setPiece(toSquare, originalToPiece);
+					if (epPawnSquare != 0) {
+						setPiece(epPawnSquare, originalEpPiece);
+					}
+				}
+
+				return legalMoves;
 			}
-	};
+		};
 
 	struct AppState {
 		void* clayArenaMemory;
