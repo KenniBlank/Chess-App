@@ -9,7 +9,7 @@
 // 	- [x] Bishop Moves
 // 	- [x] Queen Moves: Rook + Bishop
 // 	- [ ] King Moves, castles + block all other piece's move if it results in check ...
-// 	- [ ] Pawn Moves: en pasant
+// 	- [x] Pawn Moves: en pasant
 // 	- [ ] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
 // - [x] Render Valid Moves in UI
 #define SDL_MAIN_USE_CALLBACKS 1
@@ -156,7 +156,63 @@ namespace App {
 
 			uint64_t generatePawnMoves(uint8_t square) {
 				uint64_t validMoves = 0;
-				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+				uint8_t pieceDetails = PieceDetails(square);
+				uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
+
+				int idx = square - 1;
+				int row = idx / 8;
+				int col = idx % 8;
+
+				int direction = (pieceColor == WHITE) ? 1 : -1;
+				int startRank = (pieceColor == WHITE) ? 1 : 6;
+
+				// Single square advance
+				int nextRow = row + direction;
+				if (nextRow >= 0 && nextRow < 8) {
+					uint8_t targetSquare = (nextRow * 8 + col) + 1;
+
+					if (PieceDetails(targetSquare) == EMPTY) {
+						validMoves |= (1ULL << (targetSquare - 1));
+
+						// Double square advance from starting rank
+						if (row == startRank) {
+							int doubleRow = row + (2 * direction);
+							uint8_t doubleTargetSquare = (doubleRow * 8 + col) + 1;
+
+							if (PieceDetails(doubleTargetSquare) == EMPTY) {
+								validMoves |= (1ULL << (doubleTargetSquare - 1));
+							}
+						}
+					}
+				}
+
+				// Standard diagonal captures
+				int captureCols[2] = {col - 1, col + 1};
+				for (int i = 0; i < 2; i++) {
+					int targetCol = captureCols[i];
+					if (targetCol >= 0 && targetCol < 8 && nextRow >= 0 && nextRow < 8) {
+						uint8_t targetSquare = (nextRow * 8 + targetCol) + 1;
+						uint8_t targetPieceDetails = PieceDetails(targetSquare);
+
+						if (targetPieceDetails != EMPTY && GET_PIECE_COLOR(targetPieceDetails) != pieceColor) {
+							validMoves |= (1ULL << (targetSquare - 1));
+						}
+					}
+				}
+
+				// En Passant target verification
+				if (enPasantSquare != 0) {
+					int epIdx = enPasantSquare - 1;
+					int epRow = epIdx / 8;
+					int epCol = epIdx % 8;
+
+					if (epRow == nextRow) {
+						if (epCol == col - 1 || epCol == col + 1) {
+							validMoves |= (1ULL << (enPasantSquare - 1));
+						}
+					}
+				}
+
 				return validMoves;
 			}
 
@@ -170,10 +226,10 @@ namespace App {
 
 				int directions[4][2] = {
 					// Up, Down, Left, Right
-					{-1,  0},
-					{ 1,  0},
-					{ 0, -1},
-					{ 0,  1}
+				{-1,  0},
+				{ 1,  0},
+				{ 0, -1},
+				{ 0,  1}
 				};
 				// Algo: Basically, recursively search in said direction until you hit edge or board or some other piece
 				for (int i = 0; i < 4; i++) {
