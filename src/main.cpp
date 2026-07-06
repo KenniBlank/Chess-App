@@ -509,6 +509,15 @@ namespace App {
 				return false;
 			}
 
+			public:
+
+			bool whites_turn_to_move;
+
+			bool whiteCanCastleKingSide;
+			bool whiteCanCastleQueenSide;
+			bool blackCanCastleKingSide;
+			bool blackCanCastleQueenSide;
+			int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
 
 			bool isInCheck(uint8_t color) {
 				int kingSquare = 0;
@@ -527,15 +536,6 @@ namespace App {
 				uint8_t enemyColor = (color == WHITE) ? BLACK : WHITE;
 				return isKingAttached(kingSquare, enemyColor);
 			}
-
-			public:
-			bool whites_turn_to_move;
-
-			bool whiteCanCastleKingSide;
-			bool whiteCanCastleQueenSide;
-			bool blackCanCastleKingSide;
-			bool blackCanCastleQueenSide;
-			int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
 
 			enum: uint8_t {
 				// 4 bits used:
@@ -865,14 +865,9 @@ namespace Clay {
 		constexpr Clay_Color COLOR_WHITE = {240, 217, 181, 255};
 		constexpr Clay_Color COLOR_WHITE_SQUARE = COLOR_WHITE;
 		constexpr Clay_Color COLOR_DARK_SQUARE = COLOR_BLACK;
-		constexpr Clay_Color COLOR_VALID_CAPTURE = {
-			(COLOR_DARK_SQUARE.r + COLOR_WHITE_SQUARE.r) / 2,
-			50,
-			50,
-			(COLOR_DARK_SQUARE.a + COLOR_WHITE_SQUARE.a) / 2,
-		};
+		constexpr Clay_Color COLOR_VALID_CAPTURE = {255, 179, 83, 255};
 		constexpr Clay_Color COLOR_VALID_DOT = {255, 255, 255, 255};
-
+		constexpr Clay_Color COLOR_IN_CHECK = {200, 50, 50, 255};
 
 		float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
 		float squareSize = (boardSize - (BOARD_OUTER_PADDING * 2.0f)) / 8.0f;
@@ -919,6 +914,8 @@ namespace Clay {
 							squareColor = { 255, 255, 100, 255 }; // Yellow highlight
 						} else if (isValidMove && piece != App::ChessEngine::EMPTY) {
 							squareColor = COLOR_VALID_CAPTURE;
+						} else if (appState.chessBoard.isInCheck(isLight? App::ChessEngine::BLACK: App::ChessEngine::WHITE) && GET_PIECE_TYPE(piece) == App::ChessEngine::KING) {
+							squareColor = COLOR_IN_CHECK;
 						}
 
 						CLAY(CLAY_IDI("Column", squareIndex), {
