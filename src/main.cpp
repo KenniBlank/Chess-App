@@ -32,6 +32,11 @@
 #define UNPACK_COLOR(rgba) rgba.r, rgba.g, rgba.b, rgba.a
 #define FPS 24.0f
 
+enum {
+	FONT_ID_24_PX,
+	FONT_SIZE
+};
+
 static const struct {
 	const char *key;
 	const char *value;
@@ -55,6 +60,7 @@ inline const std::filesystem::path& Assets() {
 
 #define BOARD_SIZE_PERCENT 0.9f
 #define BOARD_OUTER_PADDING 10
+#define PIECE_SIZE_PERCENT 0.85f // This is in regards to how big the square containing the piece is
 
 namespace App {
 	class ChessEngine {
@@ -686,6 +692,20 @@ namespace App {
 				whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
 			}
 
+			void SetBoardWithDataFromFile(uint64_t boardDataFromFile[4]) {
+				for (int i = 0; i < 4; i++) {
+					boardData[i] = boardDataFromFile[i];
+				}
+			}
+
+			void DEBUG_printCurrentBoard() {
+				SDL_Log("Board: ");
+				for (int i = 0; i < 4; i++) {
+					SDL_Log("%zu", boardData[0]);
+				}
+				SDL_Log("\n");
+			}
+
 			uint64_t getValidMoves(uint8_t square) {
 				uint64_t validMoves;
 
@@ -844,12 +864,63 @@ namespace App {
 	}
 
 	void LoadChessPieces(AppState* appState) {
+		// THIS FUNCTION WAS CREATED WITH THE HELP OF AI
+		// I just didn't know how so this is something I copy pasted from gemini. If any errors occur in this code and I can't debug, it's from here
+
+		// 1. Get the primary display ID
+		SDL_DisplayID displayID = SDL_GetPrimaryDisplay();
+
+		// Default fallback size if display query fails
+		int screenWidth = 800;
+		int screenHeight = 800;
+
+		// 2. Fetch the desktop display mode to get the maximum screen resolution
+		const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(displayID);
+		if (mode) {
+			screenWidth = mode->w;
+			screenHeight = mode->h;
+		} else {
+			SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to get desktop display mode: %s", SDL_GetError());
+		}
+
+		// 3. Calculate target piece size based on the window constraints and board layout percentages
+		// Your layout tracks: boardSize = fmin(windowH, windowW) * BOARD_SIZE_PERCENT
+		float maxPossibleBoardSize = fmin(screenWidth, screenHeight) * BOARD_SIZE_PERCENT;
+		float maxSquareSize = (maxPossibleBoardSize - (BOARD_OUTER_PADDING * 2.0f)) / 8.0f;
+
+		int targetWidth = static_cast<int>(maxSquareSize * PIECE_SIZE_PERCENT);
+		int targetHeight = targetWidth;
+
+		// Safety fallback to ensure dimensions are valid
+		if (targetWidth <= 0) {
+			targetWidth = 64;
+			targetHeight = 64;
+		}
+
 		// Lambda Function:
 		auto loadPiece = [&](uint8_t type, const char* filename) {
 			std::string fullPath = (Assets() / "cburnett" / filename).string();
-			appState->pieceTextures[type] = IMG_LoadTexture(appState->rendererData.renderer, fullPath.c_str());
+
+			SDL_IOStream* stream = SDL_IOFromFile(fullPath.c_str(), "rb");
+			if (!stream) {
+				SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to open file %s: %s", fullPath.c_str(), SDL_GetError());
+				return;
+			}
+
+			// Rasterize the SVG at the exact resolution matching the highest potential screen space
+			SDL_Surface* surface = IMG_LoadSizedSVG_IO(stream, targetWidth, targetHeight);
+			SDL_CloseIO(stream);
+
+			if (!surface) {
+				SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to rasterize SVG %s: %s", fullPath.c_str(), SDL_GetError());
+				return;
+			}
+
+			appState->pieceTextures[type] = SDL_CreateTextureFromSurface(appState->rendererData.renderer, surface);
+			SDL_DestroySurface(surface);
+
 			if (!appState->pieceTextures[type]) {
-				SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to load SVG %s: %s", fullPath.c_str(), SDL_GetError());
+				SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to create texture for %s: %s", fullPath.c_str(), SDL_GetError());
 			}
 		};
 
@@ -869,7 +940,7 @@ namespace App {
 		loadPiece(ChessEngine::BLACK | ChessEngine::QUEEN, "bQ.svg");
 		loadPiece(ChessEngine::BLACK | ChessEngine::KING, "bK.svg");
 	}
-}
+	}
 
 namespace Clay {
 	static bool g_reinit_clay;
@@ -939,7 +1010,7 @@ namespace Clay {
 							squareColor = { 255, 255, 100, 255 }; // Yellow highlight
 						} else if (isValidMove && piece != App::ChessEngine::EMPTY) {
 							squareColor = COLOR_VALID_CAPTURE;
-						} else if (appState.chessBoard.isInCheck(isLight? App::ChessEngine::BLACK: App::ChessEngine::WHITE) && GET_PIECE_TYPE(piece) == App::ChessEngine::KING) {
+						} else if (GET_PIECE_TYPE(piece) == App::ChessEngine::KING && appState.chessBoard.isInCheck(isLight? App::ChessEngine::BLACK: App::ChessEngine::WHITE)) {
 							squareColor = COLOR_IN_CHECK;
 						}
 
@@ -954,7 +1025,7 @@ namespace Clay {
 							if (piece != App::ChessEngine::EMPTY && !(isSelected && appState.isDragging)) {
 								SDL_Texture* pieceTexture = appState.pieceTextures[piece];
 								if (pieceTexture) {
-									float pieceSize = squareSize * 0.85f;
+									float pieceSize = squareSize * PIECE_SIZE_PERCENT;
 									CLAY(CLAY_IDI("Piece", squareIndex), {
 										.layout = {
 											.sizing = {
@@ -1007,7 +1078,7 @@ namespace Clay {
 				if (draggedPiece != App::ChessEngine::EMPTY) {
 					float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
 					float squareSize = (boardSize - BOARD_OUTER_PADDING * 2) / 8.0f;
-					float pieceSize = squareSize * 0.85f;
+					float pieceSize = squareSize * PIECE_SIZE_PERCENT;
 
 					CLAY(CLAY_ID("DraggedPiece"), {
 						.layout = {
@@ -1103,7 +1174,16 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 		Clay_ErrorHandler { Clay::HandleClayErrors, NULL }
 	);
 
-	appState->rendererData.fonts = static_cast<TTF_Font**>(SDL_malloc(sizeof(TTF_Font*) * 10));
+	appState->rendererData.fonts = static_cast<TTF_Font**>(SDL_malloc(sizeof(TTF_Font*) * FONT_SIZE));
+	for (int i = 0; i < FONT_SIZE; ++i) appState->rendererData.fonts[i] = nullptr;
+
+	std::string fontPath = (Assets() / "fonts" / "JetBrainsMonoNerdFont-Regular.ttf").string();
+	appState->rendererData.fonts[FONT_ID_24_PX] = TTF_OpenFont(fontPath.c_str(), 24);
+	if (!appState->rendererData.fonts[FONT_ID_24_PX]) {
+		SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Font loading failed! Path checked: %s. Error: %s", fontPath.c_str(), SDL_GetError());
+		return SDL_APP_FAILURE;
+	}
+
 	Clay_SetMeasureTextFunction(Clay::SDL_MeasureText, appState->rendererData.fonts);
 
 	SDL_SetRenderVSync(appState->rendererData.renderer, appState->Options.vsync);
@@ -1127,8 +1207,6 @@ inline void MovePieces(App::AppState *appState, int sq) {
 			SDL_Log("Game Over: Stalemate!");
 		}
 	}
-	// TODO: Which version I need:
-	// 	if the line is added inside the prev if, on wrong move selection off
 	appState->selectedSquare = 0;
 }
 
@@ -1142,8 +1220,16 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 
 		case SDL_EVENT_KEY_DOWN: {
 			SDL_Keycode sym = event->key.key;
-			if (sym == SDLK_ESCAPE) {
-				return SDL_APP_SUCCESS;
+			switch (sym) {
+				case SDLK_ESCAPE: {
+					return SDL_APP_SUCCESS;
+				}
+
+				case SDLK_D: {
+					appState->chessBoard.DEBUG_printCurrentBoard();
+					break;
+				}
+
 			}
 			break;
 		}
