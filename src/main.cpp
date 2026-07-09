@@ -65,743 +65,741 @@ inline const std::filesystem::path& Assets() {
 namespace App {
 	class ChessEngine {
 		private:
-			#define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
-			#define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
+		#define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
+		#define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
 
-			uint64_t boardData[4]; // 1 nibble for each square
+		uint64_t boardData[4]; // 1 nibble for each square
 
-			inline void setPiece(int square, uint8_t piece_details) {
-				// Explanation:
-				// 	uint64 has 16x4-bits
-				// 		i.e you can store 16 piece data in 1 uint64
-				// 	Hence, using 4 uint64 gives us
-				// 	0xF is 0b1111 so offsetting 0xF by bit offset created something like: 0000...1111....0000
-				// 	~(0xF << bitOffset) then converts that to 1111...0000....1111
-				// 	boardData[arrayIdx] &= ... then sets all other bits as same but the particular 0 bits clear that nibble
-				int idx = square - 1;
-				int arrayIdx = idx / 16;
-				int bitOffset = (idx % 16) * 4; // Which nibble
+		inline void setPiece(int square, uint8_t piece_details) {
+			// Explanation:
+			// 	uint64 has 16x4-bits
+			// 		i.e you can store 16 piece data in 1 uint64
+			// 	Hence, using 4 uint64 gives us
+			// 	0xF is 0b1111 so offsetting 0xF by bit offset created something like: 0000...1111....0000
+			// 	~(0xF << bitOffset) then converts that to 1111...0000....1111
+			// 	boardData[arrayIdx] &= ... then sets all other bits as same but the particular 0 bits clear that nibble
+			int idx = square - 1;
+			int arrayIdx = idx / 16;
+			int bitOffset = (idx % 16) * 4; // Which nibble
 
-				boardData[arrayIdx] &= ~(0xFULL << bitOffset); // Clear the particular Bit
-				boardData[arrayIdx] |= ((uint64_t)(piece_details & 0xFULL) << bitOffset); // Set
+			boardData[arrayIdx] &= ~(0xFULL << bitOffset); // Clear the particular Bit
+			boardData[arrayIdx] |= ((uint64_t)(piece_details & 0xFULL) << bitOffset); // Set
+		}
+
+		enum MoveFlags : uint16_t {
+			FLAG_QUIET             = 0x0000,
+			FLAG_DOUBLE_PAWN_PUSH  = 0x1000,
+			FLAG_KING_CASTLE       = 0x2000,
+			FLAG_QUEEN_CASTLE      = 0x3000,
+
+			FLAG_CAPTURE           = 0x4000,
+			FLAG_EN_PASSANT        = 0x5000,
+
+			FLAG_PROMOTION_KNIGHT  = 0x8000,
+			FLAG_PROMOTION_BISHOP  = 0x9000,
+			FLAG_PROMOTION_ROOK    = 0xA000,
+			FLAG_PROMOTION_QUEEN   = 0xB000,
+
+			FLAG_PROMPT_CAPT_KNIGHT = 0xC000,
+			FLAG_PROMPT_CAPT_BISHOP = 0xD000,
+			FLAG_PROMPT_CAPT_ROOK   = 0xE000,
+			FLAG_PROMPT_CAPT_QUEEN  = 0xF000,
+
+			FLAG_INVALID           = 0xFFFF
+		};
+
+		inline uint16_t moveDetails(int from, int to) {
+			if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
+				return FLAG_INVALID;
 			}
 
-			enum MoveFlags : uint16_t {
-				FLAG_QUIET             = 0x0000,
-				FLAG_DOUBLE_PAWN_PUSH  = 0x1000,
-				FLAG_KING_CASTLE       = 0x2000,
-				FLAG_QUEEN_CASTLE      = 0x3000,
+			uint8_t fromDetails = PieceDetails(from);
+			uint8_t toDetails = PieceDetails(to);
 
-				FLAG_CAPTURE           = 0x4000,
-				FLAG_EN_PASSANT        = 0x5000,
+			if (GET_PIECE_TYPE(fromDetails) == EMPTY) {
+				return FLAG_INVALID;
+			}
 
-				FLAG_PROMOTION_KNIGHT  = 0x8000,
-				FLAG_PROMOTION_BISHOP  = 0x9000,
-				FLAG_PROMOTION_ROOK    = 0xA000,
-				FLAG_PROMOTION_QUEEN   = 0xB000,
+			if (toDetails != EMPTY && GET_PIECE_COLOR(fromDetails) == GET_PIECE_COLOR(toDetails)) {
+				return FLAG_INVALID;
+			}
 
-				FLAG_PROMPT_CAPT_KNIGHT = 0xC000,
-				FLAG_PROMPT_CAPT_BISHOP = 0xD000,
-				FLAG_PROMPT_CAPT_ROOK   = 0xE000,
-				FLAG_PROMPT_CAPT_QUEEN  = 0xF000,
+			if ((getValidMoves(from) & (1ULL << (to - 1))) == 0) {
+				return FLAG_INVALID;
+			}
 
-				FLAG_INVALID           = 0xFFFF
+			uint16_t flag = FLAG_QUIET;
+			bool isCapture = (toDetails != EMPTY);
+			uint8_t pieceType = GET_PIECE_TYPE(fromDetails);
+
+			if (pieceType == PAWN) {
+				int fromRow = (from - 1) / 8;
+				int toRow = (to - 1) / 8;
+				int fromCol = (from - 1) % 8;
+				int toCol = (to - 1) % 8;
+
+				if (std::abs(toRow - fromRow) == 2) {
+					flag = FLAG_DOUBLE_PAWN_PUSH;
+				} else if (toCol != fromCol && toDetails == EMPTY) {
+					flag = FLAG_EN_PASSANT;
+				} else if (toRow == 0 || toRow == 7) {
+					flag = isCapture ? FLAG_PROMPT_CAPT_QUEEN : FLAG_PROMOTION_QUEEN;
+				} else if (isCapture) {
+					flag = FLAG_CAPTURE;
+				}
+			} else if (pieceType == KING) {
+				int diff = to - from;
+				if (diff == 2) flag = FLAG_KING_CASTLE;
+				else if (diff == -2) flag = FLAG_QUEEN_CASTLE;
+				else if (isCapture) flag = FLAG_CAPTURE;
+			} else {
+				if (isCapture) flag = FLAG_CAPTURE;
+			}
+
+			// Returns packed layout: [4-bit flag] [6-bit from square] [6-bit to square]
+			return flag | (((from - 1) & 0x3F) << 6) | ((to - 1) & 0x3F);
+		}
+
+		uint64_t generatePawnMoves(uint8_t square) {
+			uint64_t validMoves = 0;
+			uint8_t pieceDetails = PieceDetails(square);
+			uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
+
+			int idx = square - 1;
+			int row = idx / 8;
+			int col = idx % 8;
+
+			int direction = (pieceColor == WHITE) ? 1 : -1;
+			int startRank = (pieceColor == WHITE) ? 1 : 6;
+
+			// Single square advance
+			int nextRow = row + direction;
+			if (nextRow >= 0 && nextRow < 8) {
+				uint8_t targetSquare = (nextRow * 8 + col) + 1;
+
+				if (PieceDetails(targetSquare) == EMPTY) {
+					validMoves |= (1ULL << (targetSquare - 1));
+
+					// Double square advance from starting rank
+					if (row == startRank) {
+						int doubleRow = row + (2 * direction);
+						uint8_t doubleTargetSquare = (doubleRow * 8 + col) + 1;
+
+						if (PieceDetails(doubleTargetSquare) == EMPTY) {
+							validMoves |= (1ULL << (doubleTargetSquare - 1));
+						}
+					}
+				}
+			}
+
+			// Standard diagonal captures
+			int captureCols[2] = {col - 1, col + 1};
+			for (int i = 0; i < 2; i++) {
+				int targetCol = captureCols[i];
+				if (targetCol >= 0 && targetCol < 8 && nextRow >= 0 && nextRow < 8) {
+					uint8_t targetSquare = (nextRow * 8 + targetCol) + 1;
+					uint8_t targetPieceDetails = PieceDetails(targetSquare);
+
+					if (targetPieceDetails != EMPTY && GET_PIECE_COLOR(targetPieceDetails) != pieceColor) {
+						validMoves |= (1ULL << (targetSquare - 1));
+					}
+				}
+			}
+
+			// En Passant target verification
+			if (enPasantSquare != 0) {
+				int epIdx = enPasantSquare - 1;
+				int epRow = epIdx / 8;
+				int epCol = epIdx % 8;
+
+				if (epRow == nextRow) {
+					if (epCol == col - 1 || epCol == col + 1) {
+						validMoves |= (1ULL << (enPasantSquare - 1));
+					}
+				}
+			}
+
+			return validMoves;
+		}
+
+		uint64_t generateRookMoves(uint8_t square) {
+			uint64_t validMoves = 0;
+			uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+
+			int idx = square - 1;
+			int row = idx / 8;
+			int col = idx % 8;
+
+			int directions[4][2] = {
+				// Up, Down, Left, Right
+			{-1,  0},
+			{ 1,  0},
+			{ 0, -1},
+			{ 0,  1}
+			};
+			// Algo: Basically, recursively search in said direction until you hit edge or board or some other piece
+			for (int i = 0; i < 4; i++) {
+				int dRow = directions[i][0];
+				int dCol = directions[i][1];
+
+				int newRow = row + dRow;
+				int newCol = col + dCol;
+
+				// Slide along the ray
+				while (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+					uint8_t targetSquare = (newRow * 8 + newCol) + 1;
+					uint8_t targetPieceDetails = PieceDetails(targetSquare);
+					uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+
+					if (targetPieceType == EMPTY) {
+						validMoves |= (1ULL << (targetSquare - 1));
+					} else {
+						// Hit a piece: check if it's an enemy piece to allow capture
+						uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
+						if (targetPieceColor != pieceColor) {
+							validMoves |= (1ULL << (targetSquare - 1));
+						}
+						break; // Blocked! Stop sliding in this direction
+					}
+
+					newRow += dRow;
+					newCol += dCol;
+				}
+			}
+			return validMoves;
+		}
+
+		uint64_t generateKnightMoves(uint8_t square) {
+			uint64_t validMoves = 0;
+
+			uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+
+			// Convert 1-based flat square [1, 64] to 0-based 2D coordinates [0, 7]
+			int idx = square - 1;
+			int row = idx / 8;
+			int col = idx % 8;
+
+			// All possible knight moves (relative offsets)
+			int knightOffsets[8][2] = {
+				{-2, -1}, {-2, +1},
+				{-1, -2}, {-1, +2},
+				{+1, -2}, {+1, +2},
+				{+2, -1}, {+2, +1}
 			};
 
-			inline uint16_t moveDetails(int from, int to) {
-				if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
-					return FLAG_INVALID;
-				}
+			for (int i = 0; i < 8; i++) {
+				int newRow = row + knightOffsets[i][0];
+				int newCol = col + knightOffsets[i][1];
 
-				uint8_t fromDetails = PieceDetails(from);
-				uint8_t toDetails = PieceDetails(to);
+				// Boundary check: Ensure destination is on the 8x8 board
+				if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+					// Convert 2D coordinates back to 1-based flat square index
+					uint8_t targetSquare = (newRow * 8 + newCol) + 1;
 
-				if (GET_PIECE_TYPE(fromDetails) == EMPTY) {
-					return FLAG_INVALID;
-				}
-
-				if (toDetails != EMPTY && GET_PIECE_COLOR(fromDetails) == GET_PIECE_COLOR(toDetails)) {
-					return FLAG_INVALID;
-				}
-
-				if ((getValidMoves(from) & (1ULL << (to - 1))) == 0) {
-					return FLAG_INVALID;
-				}
-
-				uint16_t flag = FLAG_QUIET;
-				bool isCapture = (toDetails != EMPTY);
-				uint8_t pieceType = GET_PIECE_TYPE(fromDetails);
-
-				if (pieceType == PAWN) {
-					int fromRow = (from - 1) / 8;
-					int toRow = (to - 1) / 8;
-					int fromCol = (from - 1) % 8;
-					int toCol = (to - 1) % 8;
-
-					if (std::abs(toRow - fromRow) == 2) {
-						flag = FLAG_DOUBLE_PAWN_PUSH;
-					} else if (toCol != fromCol && toDetails == EMPTY) {
-						flag = FLAG_EN_PASSANT;
-					} else if (toRow == 0 || toRow == 7) {
-						flag = isCapture ? FLAG_PROMPT_CAPT_QUEEN : FLAG_PROMOTION_QUEEN;
-					} else if (isCapture) {
-						flag = FLAG_CAPTURE;
-					}
-				} else if (pieceType == KING) {
-					int diff = to - from;
-					if (diff == 2) flag = FLAG_KING_CASTLE;
-					else if (diff == -2) flag = FLAG_QUEEN_CASTLE;
-					else if (isCapture) flag = FLAG_CAPTURE;
-				} else {
-					if (isCapture) flag = FLAG_CAPTURE;
-				}
-
-				// Returns packed layout: [4-bit flag] [6-bit from square] [6-bit to square]
-				return flag | (((from - 1) & 0x3F) << 6) | ((to - 1) & 0x3F);
-			}
-
-			uint64_t generatePawnMoves(uint8_t square) {
-				uint64_t validMoves = 0;
-				uint8_t pieceDetails = PieceDetails(square);
-				uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
-
-				int idx = square - 1;
-				int row = idx / 8;
-				int col = idx % 8;
-
-				int direction = (pieceColor == WHITE) ? 1 : -1;
-				int startRank = (pieceColor == WHITE) ? 1 : 6;
-
-				// Single square advance
-				int nextRow = row + direction;
-				if (nextRow >= 0 && nextRow < 8) {
-					uint8_t targetSquare = (nextRow * 8 + col) + 1;
-
-					if (PieceDetails(targetSquare) == EMPTY) {
+					uint8_t targetPieceDetails = PieceDetails(targetSquare);
+					uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+					uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
+					if (targetPieceType == EMPTY || targetPieceColor != pieceColor) {
 						validMoves |= (1ULL << (targetSquare - 1));
-
-						// Double square advance from starting rank
-						if (row == startRank) {
-							int doubleRow = row + (2 * direction);
-							uint8_t doubleTargetSquare = (doubleRow * 8 + col) + 1;
-
-							if (PieceDetails(doubleTargetSquare) == EMPTY) {
-								validMoves |= (1ULL << (doubleTargetSquare - 1));
-							}
-						}
 					}
 				}
-
-				// Standard diagonal captures
-				int captureCols[2] = {col - 1, col + 1};
-				for (int i = 0; i < 2; i++) {
-					int targetCol = captureCols[i];
-					if (targetCol >= 0 && targetCol < 8 && nextRow >= 0 && nextRow < 8) {
-						uint8_t targetSquare = (nextRow * 8 + targetCol) + 1;
-						uint8_t targetPieceDetails = PieceDetails(targetSquare);
-
-						if (targetPieceDetails != EMPTY && GET_PIECE_COLOR(targetPieceDetails) != pieceColor) {
-							validMoves |= (1ULL << (targetSquare - 1));
-						}
-					}
-				}
-
-				// En Passant target verification
-				if (enPasantSquare != 0) {
-					int epIdx = enPasantSquare - 1;
-					int epRow = epIdx / 8;
-					int epCol = epIdx % 8;
-
-					if (epRow == nextRow) {
-						if (epCol == col - 1 || epCol == col + 1) {
-							validMoves |= (1ULL << (enPasantSquare - 1));
-						}
-					}
-				}
-
-				return validMoves;
 			}
 
-			uint64_t generateRookMoves(uint8_t square) {
-				uint64_t validMoves = 0;
-				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+			return validMoves;
+		}
 
-				int idx = square - 1;
-				int row = idx / 8;
-				int col = idx % 8;
+		uint64_t generateBishopMoves(uint8_t square) {
+			uint64_t validMoves = 0;
+			uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
 
-				int directions[4][2] = {
-					// Up, Down, Left, Right
-				{-1,  0},
-				{ 1,  0},
-				{ 0, -1},
-				{ 0,  1}
-				};
-				// Algo: Basically, recursively search in said direction until you hit edge or board or some other piece
-				for (int i = 0; i < 4; i++) {
-					int dRow = directions[i][0];
-					int dCol = directions[i][1];
+			// Convert 1-based flat square [1, 64] to 0-based 2D coordinates [0, 7]
+			int idx = square - 1;
+			int row = idx / 8;
+			int col = idx % 8;
 
-					int newRow = row + dRow;
-					int newCol = col + dCol;
+			// 4 Diagonal directions: {row_offset, col_offset}
+			int directions[4][2] = {
+				{-1, -1}, // Top-Left
+				{-1,  1}, // Top-Right
+				{ 1, -1}, // Bottom-Left
+				{ 1,  1}  // Bottom-Right
+			};
 
-					// Slide along the ray
-					while (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
-						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
-						uint8_t targetPieceDetails = PieceDetails(targetSquare);
-						uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+			for (int i = 0; i < 4; i++) {
+				int dRow = directions[i][0];
+				int dCol = directions[i][1];
 
-						if (targetPieceType == EMPTY) {
-							validMoves |= (1ULL << (targetSquare - 1));
-						} else {
-							// Hit a piece: check if it's an enemy piece to allow capture
-							uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
-							if (targetPieceColor != pieceColor) {
-								validMoves |= (1ULL << (targetSquare - 1));
-							}
-							break; // Blocked! Stop sliding in this direction
-						}
+				int newRow = row + dRow;
+				int newCol = col + dCol;
 
-						newRow += dRow;
-						newCol += dCol;
-					}
-				}
-				return validMoves;
-			}
+				// Slide along the ray
+				while (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+					uint8_t targetSquare = (newRow * 8 + newCol) + 1;
+					uint8_t targetPieceDetails = PieceDetails(targetSquare);
+					uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
 
-			uint64_t generateKnightMoves(uint8_t square) {
-				uint64_t validMoves = 0;
-
-				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
-
-				// Convert 1-based flat square [1, 64] to 0-based 2D coordinates [0, 7]
-				int idx = square - 1;
-				int row = idx / 8;
-				int col = idx % 8;
-
-				// All possible knight moves (relative offsets)
-				int knightOffsets[8][2] = {
-					{-2, -1}, {-2, +1},
-					{-1, -2}, {-1, +2},
-					{+1, -2}, {+1, +2},
-					{+2, -1}, {+2, +1}
-				};
-
-				for (int i = 0; i < 8; i++) {
-					int newRow = row + knightOffsets[i][0];
-					int newCol = col + knightOffsets[i][1];
-
-					// Boundary check: Ensure destination is on the 8x8 board
-					if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
-						// Convert 2D coordinates back to 1-based flat square index
-						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
-
-						uint8_t targetPieceDetails = PieceDetails(targetSquare);
-						uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+					if (targetPieceType == EMPTY) {
+						validMoves |= (1ULL << (targetSquare - 1));
+					} else {
+						// Hit a piece: check if it's an enemy piece to allow capture
 						uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
-						if (targetPieceType == EMPTY || targetPieceColor != pieceColor) {
+						if (targetPieceColor != pieceColor) {
 							validMoves |= (1ULL << (targetSquare - 1));
 						}
+						break; // Blocked! Stop sliding in this direction
 					}
-				}
 
-				return validMoves;
+					newRow += dRow;
+					newCol += dCol;
+				}
 			}
 
-			uint64_t generateBishopMoves(uint8_t square) {
-				uint64_t validMoves = 0;
-				uint8_t pieceColor = GET_PIECE_COLOR(PieceDetails(square));
+			return validMoves;
+		}
 
-				// Convert 1-based flat square [1, 64] to 0-based 2D coordinates [0, 7]
-				int idx = square - 1;
-				int row = idx / 8;
-				int col = idx % 8;
+		uint64_t generateQueenMoves(uint8_t square) {
+			return generateBishopMoves(square) | generateRookMoves(square);
+		}
 
-				// 4 Diagonal directions: {row_offset, col_offset}
-				int directions[4][2] = {
-					{-1, -1}, // Top-Left
-					{-1,  1}, // Top-Right
-					{ 1, -1}, // Bottom-Left
-					{ 1,  1}  // Bottom-Right
-				};
+		uint64_t generateKingMoves(uint8_t square) {
+			uint64_t validMoves = 0;
+			uint8_t pieceDetails = PieceDetails(square);
+			uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
+			uint8_t enemyColor = (pieceColor == WHITE) ? BLACK : WHITE;
 
-				for (int i = 0; i < 4; i++) {
-					int dRow = directions[i][0];
-					int dCol = directions[i][1];
+			int idx = square - 1;
+			int row = idx / 8;
+			int col = idx % 8;
 
-					int newRow = row + dRow;
-					int newCol = col + dCol;
+			// Standard 8 directions for standard King movement
+			int kingOffsets[8][2] = {
+				{-1, -1}, {-1, 0}, {-1, 1},
+				{ 0, -1},          { 0, 1},
+				{ 1, -1}, { 1, 0}, { 1, 1}
+			};
 
-					// Slide along the ray
-					while (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
-						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
-						uint8_t targetPieceDetails = PieceDetails(targetSquare);
-						uint8_t targetPieceType = GET_PIECE_TYPE(targetPieceDetails);
+			for (int i = 0; i < 8; i++) {
+				int newRow = row + kingOffsets[i][0];
+				int newCol = col + kingOffsets[i][1];
 
-						if (targetPieceType == EMPTY) {
-							validMoves |= (1ULL << (targetSquare - 1));
-						} else {
-							// Hit a piece: check if it's an enemy piece to allow capture
-							uint8_t targetPieceColor = GET_PIECE_COLOR(targetPieceDetails);
-							if (targetPieceColor != pieceColor) {
-								validMoves |= (1ULL << (targetSquare - 1));
+				if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
+					uint8_t targetSquare = (newRow * 8 + newCol) + 1;
+					uint8_t targetPiece = PieceDetails(targetSquare);
+
+					if (targetPiece == EMPTY || GET_PIECE_COLOR(targetPiece) != pieceColor) {
+						validMoves |= (1ULL << (targetSquare - 1));
+					}
+				}
+			}
+
+			// Check if king is actively being attached
+			if (!isKingAttached(square, enemyColor)) {
+				// Castling moves: checks path emptiness and active rights
+				// Redundancy of checking cause, I am already checking during setting flags for this but still good to have double safe guard, subject to change later on.
+				if (pieceColor == WHITE && square == 5) {
+					// Kingside Castling
+					if (whiteCanCastleKingSide && PieceDetails(6) == EMPTY && PieceDetails(7) == EMPTY) {
+						validMoves |= (1ULL << 6); // Targets Square 7 (g1)
+					}
+
+					// Queenside Castling
+					if (whiteCanCastleQueenSide && PieceDetails(4) == EMPTY && PieceDetails(3) == EMPTY && PieceDetails(2) == EMPTY) {
+						validMoves |= (1ULL << 2); // Targets Square 3 (c1)
+					}
+				} else if (pieceColor == BLACK && square == 61) {
+					// Kingside Castling
+					if (blackCanCastleKingSide && PieceDetails(62) == EMPTY && PieceDetails(63) == EMPTY) {
+						validMoves |= (1ULL << 62); // Targets Square 63 (g8)
+					}
+
+					// Queenside Castling
+					if (blackCanCastleQueenSide && PieceDetails(60) == EMPTY && PieceDetails(59) == EMPTY && PieceDetails(58) == EMPTY) {
+						validMoves |= (1ULL << 58); // Targets Square 59 (c8)
+					}
+				}
+			}
+
+			return validMoves;
+		}
+
+		bool isKingAttached(int square, uint8_t enemyColor) {
+			int idx = square - 1;
+			int row = idx / 8;
+			int col = idx % 8;
+
+			// 1. Check for Knight attacks
+			int knightOffsets[8][2] = {
+				{-2, -1}, {-2, 1}, {-1, -2}, {-1, 2},
+				{1, -2},  {1, 2},  {2, -1},  {2, 1}
+			};
+			for (int i = 0; i < 8; i++) {
+				int r = row + knightOffsets[i][0];
+				int c = col + knightOffsets[i][1];
+				if (r >= 0 && r < 8 && c >= 0 && c < 8) {
+					uint8_t p = PieceDetails(r * 8 + c + 1);
+					if (GET_PIECE_TYPE(p) == KNIGHT && GET_PIECE_COLOR(p) == enemyColor) {
+						return true;
+					}
+				}
+			}
+
+			// 2. Check for straight-line attacks (Rooks / Queens)
+			int rookDirs[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+			for (int i = 0; i < 4; i++) {
+				int r = row + rookDirs[i][0];
+				int c = col + rookDirs[i][1];
+				while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+					uint8_t p = PieceDetails(r * 8 + c + 1);
+					if (p != EMPTY) {
+						if (GET_PIECE_COLOR(p) == enemyColor &&
+							(GET_PIECE_TYPE(p) == ROOK || GET_PIECE_TYPE(p) == QUEEN)) {
+								return true;
 							}
-							break; // Blocked! Stop sliding in this direction
-						}
-
-						newRow += dRow;
-						newCol += dCol;
+						break; // Blocked by another piece
 					}
+					r += rookDirs[i][0];
+					c += rookDirs[i][1];
 				}
-
-				return validMoves;
 			}
 
-			uint64_t generateQueenMoves(uint8_t square) {
-				return generateBishopMoves(square) | generateRookMoves(square);
+			// 3. Check for diagonal attacks (Bishops / Queens)
+			int bishopDirs[4][2] = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
+			for (int i = 0; i < 4; i++) {
+				int r = row + bishopDirs[i][0];
+				int c = col + bishopDirs[i][1];
+				while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+					uint8_t p = PieceDetails(r * 8 + c + 1);
+					if (p != EMPTY) {
+						if (GET_PIECE_COLOR(p) == enemyColor &&
+							(GET_PIECE_TYPE(p) == BISHOP || GET_PIECE_TYPE(p) == QUEEN)) {
+								return true;
+							}
+						break; // Blocked by another piece
+					}
+					r += bishopDirs[i][0];
+					c += bishopDirs[i][1];
+				}
 			}
 
-			uint64_t generateKingMoves(uint8_t square) {
-				uint64_t validMoves = 0;
-				uint8_t pieceDetails = PieceDetails(square);
-				uint8_t pieceColor = GET_PIECE_COLOR(pieceDetails);
-				uint8_t enemyColor = (pieceColor == WHITE) ? BLACK : WHITE;
-
-				int idx = square - 1;
-				int row = idx / 8;
-				int col = idx % 8;
-
-				// Standard 8 directions for standard King movement
-				int kingOffsets[8][2] = {
-					{-1, -1}, {-1, 0}, {-1, 1},
-					{ 0, -1},          { 0, 1},
-					{ 1, -1}, { 1, 0}, { 1, 1}
-				};
-
-				for (int i = 0; i < 8; i++) {
-					int newRow = row + kingOffsets[i][0];
-					int newCol = col + kingOffsets[i][1];
-
-					if (newRow >= 0 && newRow < 8 && newCol >= 0 && newCol < 8) {
-						uint8_t targetSquare = (newRow * 8 + newCol) + 1;
-						uint8_t targetPiece = PieceDetails(targetSquare);
-
-						if (targetPiece == EMPTY || GET_PIECE_COLOR(targetPiece) != pieceColor) {
-							validMoves |= (1ULL << (targetSquare - 1));
-						}
-					}
-				}
-
-				// Check if king is actively being attached
-				if (!isKingAttached(square, enemyColor)) {
-					// Castling moves: checks path emptiness and active rights
-					// Redundancy of checking cause, I am already checking during setting flags for this but still good to have double safe guard, subject to change later on.
-					if (pieceColor == WHITE && square == 5) {
-						// Kingside Castling
-						if (whiteCanCastleKingSide && PieceDetails(6) == EMPTY && PieceDetails(7) == EMPTY) {
-							validMoves |= (1ULL << 6); // Targets Square 7 (g1)
-						}
-
-						// Queenside Castling
-						if (whiteCanCastleQueenSide && PieceDetails(4) == EMPTY && PieceDetails(3) == EMPTY && PieceDetails(2) == EMPTY) {
-							validMoves |= (1ULL << 2); // Targets Square 3 (c1)
-						}
-					} else if (pieceColor == BLACK && square == 61) {
-						// Kingside Castling
-						if (blackCanCastleKingSide && PieceDetails(62) == EMPTY && PieceDetails(63) == EMPTY) {
-							validMoves |= (1ULL << 62); // Targets Square 63 (g8)
-						}
-
-						// Queenside Castling
-						if (blackCanCastleQueenSide && PieceDetails(60) == EMPTY && PieceDetails(59) == EMPTY && PieceDetails(58) == EMPTY) {
-							validMoves |= (1ULL << 58); // Targets Square 59 (c8)
-						}
-					}
-				}
-
-				return validMoves;
-			}
-
-			bool isKingAttached(int square, uint8_t enemyColor) {
-				int idx = square - 1;
-				int row = idx / 8;
-				int col = idx % 8;
-
-				// 1. Check for Knight attacks
-				int knightOffsets[8][2] = {
-					{-2, -1}, {-2, 1}, {-1, -2}, {-1, 2},
-					{1, -2},  {1, 2},  {2, -1},  {2, 1}
-				};
-				for (int i = 0; i < 8; i++) {
-					int r = row + knightOffsets[i][0];
-					int c = col + knightOffsets[i][1];
-					if (r >= 0 && r < 8 && c >= 0 && c < 8) {
-						uint8_t p = PieceDetails(r * 8 + c + 1);
-						if (GET_PIECE_TYPE(p) == KNIGHT && GET_PIECE_COLOR(p) == enemyColor) {
+			// 4. Check for Pawn attacks
+			// Enemy white pawns attack from the row below (row - 1); black pawns attack from above (row + 1)
+			int pawnRow = (enemyColor == WHITE) ? row - 1 : row + 1;
+			if (pawnRow >= 0 && pawnRow < 8) {
+				int pawnCols[2] = {col - 1, col + 1};
+				for (int i = 0; i < 2; i++) {
+					int pCol = pawnCols[i];
+					if (pCol >= 0 && pCol < 8) {
+						uint8_t p = PieceDetails(pawnRow * 8 + pCol + 1);
+						if (GET_PIECE_TYPE(p) == PAWN && GET_PIECE_COLOR(p) == enemyColor) {
 							return true;
 						}
 					}
 				}
+			}
 
-				// 2. Check for straight-line attacks (Rooks / Queens)
-				int rookDirs[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-				for (int i = 0; i < 4; i++) {
-					int r = row + rookDirs[i][0];
-					int c = col + rookDirs[i][1];
-					while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+			// 5. Check for adjacent enemy King attacks
+			for (int dr = -1; dr <= 1; dr++) {
+				for (int dc = -1; dc <= 1; dc++) {
+					if (dr == 0 && dc == 0) continue;
+					int r = row + dr;
+					int c = col + dc;
+					if (r >= 0 && r < 8 && c >= 0 && c < 8) {
 						uint8_t p = PieceDetails(r * 8 + c + 1);
-						if (p != EMPTY) {
-							if (GET_PIECE_COLOR(p) == enemyColor &&
-								(GET_PIECE_TYPE(p) == ROOK || GET_PIECE_TYPE(p) == QUEEN)) {
-									return true;
-								}
-							break; // Blocked by another piece
-						}
-						r += rookDirs[i][0];
-						c += rookDirs[i][1];
-					}
-				}
-
-				// 3. Check for diagonal attacks (Bishops / Queens)
-				int bishopDirs[4][2] = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
-				for (int i = 0; i < 4; i++) {
-					int r = row + bishopDirs[i][0];
-					int c = col + bishopDirs[i][1];
-					while (r >= 0 && r < 8 && c >= 0 && c < 8) {
-						uint8_t p = PieceDetails(r * 8 + c + 1);
-						if (p != EMPTY) {
-							if (GET_PIECE_COLOR(p) == enemyColor &&
-								(GET_PIECE_TYPE(p) == BISHOP || GET_PIECE_TYPE(p) == QUEEN)) {
-									return true;
-								}
-							break; // Blocked by another piece
-						}
-						r += bishopDirs[i][0];
-						c += bishopDirs[i][1];
-					}
-				}
-
-				// 4. Check for Pawn attacks
-				// Enemy white pawns attack from the row below (row - 1); black pawns attack from above (row + 1)
-				int pawnRow = (enemyColor == WHITE) ? row - 1 : row + 1;
-				if (pawnRow >= 0 && pawnRow < 8) {
-					int pawnCols[2] = {col - 1, col + 1};
-					for (int i = 0; i < 2; i++) {
-						int pCol = pawnCols[i];
-						if (pCol >= 0 && pCol < 8) {
-							uint8_t p = PieceDetails(pawnRow * 8 + pCol + 1);
-							if (GET_PIECE_TYPE(p) == PAWN && GET_PIECE_COLOR(p) == enemyColor) {
-								return true;
-							}
+						if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == enemyColor) {
+							return true;
 						}
 					}
 				}
+			}
 
-				// 5. Check for adjacent enemy King attacks
-				for (int dr = -1; dr <= 1; dr++) {
-					for (int dc = -1; dc <= 1; dc++) {
-						if (dr == 0 && dc == 0) continue;
-						int r = row + dr;
-						int c = col + dc;
-						if (r >= 0 && r < 8 && c >= 0 && c < 8) {
-							uint8_t p = PieceDetails(r * 8 + c + 1);
-							if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == enemyColor) {
-								return true;
-							}
-						}
-					}
+			return false;
+		}
+
+		bool hasLegalMoves(uint8_t color) {
+			for (uint8_t i = 1; i <= 64; ++i) {
+				uint8_t pieceDetails = PieceDetails(i);
+				// Skip empty squares and enemy pieces
+				if (GET_PIECE_TYPE(pieceDetails) == EMPTY || GET_PIECE_COLOR(pieceDetails) != color) {
+					continue;
 				}
 
+				// If any piece has at least one valid move, the player can move
+				if (getValidMoves(i) != 0) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		public:
+		bool whites_turn_to_move;
+
+		bool whiteCanCastleKingSide;
+		bool whiteCanCastleQueenSide;
+		bool blackCanCastleKingSide;
+		bool blackCanCastleQueenSide;
+		int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
+
+		bool isInCheck(uint8_t color) {
+			int kingSquare = 0;
+			for (int i = 1; i <= 64; i++) {
+				uint8_t p = PieceDetails(i);
+				if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == color) {
+					kingSquare = i;
+					break;
+				}
+			}
+
+			if (kingSquare == 0) {
 				return false;
 			}
 
-			bool hasLegalMoves(uint8_t color) {
-				for (uint8_t i = 1; i <= 64; ++i) {
-					uint8_t pieceDetails = PieceDetails(i);
-					// Skip empty squares and enemy pieces
-					if (GET_PIECE_TYPE(pieceDetails) == EMPTY || GET_PIECE_COLOR(pieceDetails) != color) {
-						continue;
-					}
+			uint8_t enemyColor = (color == WHITE) ? BLACK : WHITE;
+			return isKingAttached(kingSquare, enemyColor);
+		}
 
-					// If any piece has at least one valid move, the player can move
-					if (getValidMoves(i) != 0) {
-						return true;
-					}
-				}
-				return false;
-			}
+		bool isCheckmate(uint8_t color) {
+			return isInCheck(color) && !hasLegalMoves(color);
+		}
 
-			public:
+		bool isStalemate(uint8_t color) {
+			return !isInCheck(color) && !hasLegalMoves(color);
+		}
 
-			bool whites_turn_to_move;
+		enum: uint8_t {
+			// 4 bits used:
+			// 	abcd
+			// 	a: COLOR Bit
+			// 	bcd: 7 PieceState + 1 extra bit (0b111) (TODO: make use of it)
+			EMPTY = 0b0000,
+			PAWN = 0b0001,
+			KNIGHT = 0b0010,
+			BISHOP = 0b0011,
+			ROOK = 0b0100,
+			QUEEN = 0b0101,
+			KING = 0b0110,
 
-			bool whiteCanCastleKingSide;
-			bool whiteCanCastleQueenSide;
-			bool blackCanCastleKingSide;
-			bool blackCanCastleQueenSide;
-			int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
-
-			bool isInCheck(uint8_t color) {
-				int kingSquare = 0;
-				for (int i = 1; i <= 64; i++) {
-					uint8_t p = PieceDetails(i);
-					if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == color) {
-						kingSquare = i;
-						break;
-					}
-				}
-
-				if (kingSquare == 0) {
-					return false;
-				}
-
-				uint8_t enemyColor = (color == WHITE) ? BLACK : WHITE;
-				return isKingAttached(kingSquare, enemyColor);
-			}
-
-			bool isCheckmate(uint8_t color) {
-				return isInCheck(color) && !hasLegalMoves(color);
-			}
-
-			bool isStalemate(uint8_t color) {
-				return !isInCheck(color) && !hasLegalMoves(color);
-			}
-
-			enum: uint8_t {
-				// 4 bits used:
-				// 	abcd
-				// 	a: COLOR Bit
-				// 	bcd: 7 PieceState + 1 extra bit (0b111) (TODO: make use of it)
-				EMPTY = 0b0000,
-				PAWN = 0b0001,
-				KNIGHT = 0b0010,
-				BISHOP = 0b0011,
-				ROOK = 0b0100,
-				QUEEN = 0b0101,
-				KING = 0b0110,
-
-				WHITE = 0b1000,
-				BLACK = 0b0000,
-			};
-
-			enum: uint8_t {
-				VALUE_KING = 0,
-				VALUE_QUEEN = 7,
-				VALUE_KNIGHT = 3,
-				VALUE_BISHOP = 3,
-				VALUE_ROOK = 5,
-				VALUE_PAWN = 1
-			};
-
-			uint8_t PieceDetails(uint8_t square) {
-				// Use: Just make use of the MACROS
-				// 	> Note that value range is [1, 64]
-				// 	details = PieceDetails(64);
-				// 	type = details & 0b0111;
-				// 	color = details & 0b1000;
-				// 	if (type == ROOK) ...
-				uint8_t idx = square - 1;
-				uint8_t arrayIdx = idx / 16;
-				uint8_t bitOffset = (idx % 16) * 4;
-
-				return ((boardData[arrayIdx] >> bitOffset) & 0xFULL);
-			}
-
-			bool MovePiece(int from, int to) {
-				uint16_t packedMove = moveDetails(from, to);
-				if (packedMove == FLAG_INVALID) {
-					return false;
-				}
-
-				uint16_t flag = packedMove & 0xF000;
-				uint8_t pieceDetails = PieceDetails(from);
-				int nextEnPassant = 0;
-
-				// Handle special cases first:
-				if (flag == FLAG_EN_PASSANT) {
-					int epIdx = ((from - 1) / 8) * 8 + ((to - 1) % 8);
-					setPiece(epIdx + 1, EMPTY);
-				} else if (flag == FLAG_DOUBLE_PAWN_PUSH) {
-					nextEnPassant = (from + to) / 2;
-				} else if (flag == FLAG_KING_CASTLE) {
-					setPiece(to - 1, PieceDetails(to + 1));
-					setPiece(to + 1, EMPTY);
-				} else if (flag == FLAG_QUEEN_CASTLE) {
-					setPiece(to + 1, PieceDetails(to - 2));
-					setPiece(to - 2, EMPTY);
-				}
-
-				// Handle promotion
-				if (flag >= FLAG_PROMOTION_KNIGHT) {
-					uint8_t color = GET_PIECE_COLOR(pieceDetails);
-					if (flag == FLAG_PROMOTION_QUEEN || flag == FLAG_PROMPT_CAPT_QUEEN) pieceDetails = QUEEN | color;
-					else if (flag == FLAG_PROMOTION_ROOK || flag == FLAG_PROMPT_CAPT_ROOK) pieceDetails = ROOK | color;
-					else if (flag == FLAG_PROMOTION_BISHOP || flag == FLAG_PROMPT_CAPT_BISHOP) pieceDetails = BISHOP | color;
-					else if (flag == FLAG_PROMOTION_KNIGHT || flag == FLAG_PROMPT_CAPT_KNIGHT) pieceDetails = KNIGHT | color;
-				}
-
-				// Update castling rights if Kings or Rooks move, or if a Rook is captured
-				if (from == 5) { // White King
-					whiteCanCastleKingSide = false;
-					whiteCanCastleQueenSide = false;
-				} else if (from == 61) { // Black King
-					blackCanCastleKingSide = false;
-					blackCanCastleQueenSide = false;
-				}
-
-				// Update rights if a rook moves from its starting position or is captured on its starting position
-				if (from == 1 || to == 1) whiteCanCastleQueenSide = false;
-				if (from == 8 || to == 8) whiteCanCastleKingSide = false;
-				if (from == 57 || to == 57) blackCanCastleQueenSide = false;
-				if (from == 64 || to == 64) blackCanCastleKingSide = false;
-
-				// Apply the structural board changes
-				setPiece(to, pieceDetails);
-				setPiece(from, EMPTY);
-
-				// Save the en passant state (resets to 0 if no double pawn push occurred)
-				enPasantSquare = nextEnPassant;
-
-				return true;
-			}
-
-			void SetBoardClassical() {
-				// Set all bits to 0:
-				for (int i = 0; i < 4; ++i) boardData[i] = 0;
-
-				for (int i = 9; i <= 16; i++) setPiece(i, PAWN | WHITE);
-				setPiece(1, ROOK | WHITE);
-				setPiece(2, KNIGHT | WHITE);
-				setPiece(3, BISHOP | WHITE);
-				setPiece(4, QUEEN | WHITE);
-				setPiece(5, KING | WHITE);
-				setPiece(6, BISHOP | WHITE);
-				setPiece(7, KNIGHT | WHITE);
-				setPiece(8, ROOK | WHITE);
-
-				for (int i = 49; i <= 56; i++) setPiece(i, PAWN);
-				setPiece(57, ROOK | BLACK);
-				setPiece(58, KNIGHT | BLACK);
-				setPiece(59, BISHOP | BLACK);
-				setPiece(60, QUEEN | BLACK);
-				setPiece(61, KING | BLACK);
-				setPiece(62, BISHOP | BLACK);
-				setPiece(63, KNIGHT | BLACK);
-				setPiece(64, ROOK | BLACK);
-
-				whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
-			}
-
-			void SetBoardWithDataFromFile(uint64_t boardDataFromFile[4]) {
-				for (int i = 0; i < 4; i++) {
-					boardData[i] = boardDataFromFile[i];
-				}
-			}
-
-			void DEBUG_printCurrentBoard() {
-				SDL_Log("Board: ");
-				for (int i = 0; i < 4; i++) {
-					SDL_Log("%zu", boardData[0]);
-				}
-				SDL_Log("\n");
-			}
-
-			uint64_t getValidMoves(uint8_t square) {
-				uint64_t validMoves;
-
-				// Calculate valid moves:
-				uint8_t pieceDetails = PieceDetails(square);
-				uint8_t pieceType = GET_PIECE_TYPE(pieceDetails), pieceColor = GET_PIECE_COLOR(pieceDetails);
-
-				switch (pieceType) {
-					case PAWN: {
-						validMoves = generatePawnMoves(square);
-						break;
-					}
-
-					case ROOK: {
-						validMoves = generateRookMoves(square);
-						break;
-					}
-
-					case KNIGHT: {
-						validMoves = generateKnightMoves(square);
-						break;
-					}
-
-					case BISHOP: {
-						validMoves = generateBishopMoves(square);
-						break;
-					}
-
-					case QUEEN: {
-						validMoves = generateQueenMoves(square);
-						break;
-					}
-
-					case KING: {
-						validMoves = generateKingMoves(square);
-						break;
-					}
-
-					case EMPTY:
-					default: {
-						validMoves = 0;
-						break;
-					}
-				}
-
-				// Validate if the move is possible or not i.e
-				// - will moving the piece cause check
-				// - will moving the piece block check
-				// Basically look into future XD
-
-				// Filter legal moves by simulating them
-				// Why simulate:
-				// 	Cause I can't find any other solution
-				// 	The problem: can't find if doing said move will not result in check
-				// 	and cause 64 only square, the total worst case calculation should be pretty small (I hope XD)
-				// TODO: find faster, better solution, maybe parallelism but that is not the best I think
-				uint64_t legalMoves = 0;
-				for (int toIdx = 0; toIdx < 64; ++toIdx) {
-					if ((validMoves & (1ULL << toIdx)) == 0) continue;
-
-					uint8_t toSquare = toIdx + 1;
-					uint8_t originalToPiece = PieceDetails(toSquare);
-
-					// Track state for en passant simulations
-					uint8_t epPawnSquare = 0;
-					uint8_t originalEpPiece = EMPTY;
-					if (pieceType == PAWN && toSquare == enPasantSquare) {
-						int fromCol = (square - 1) % 8;
-						int toCol = toIdx % 8;
-						if (fromCol != toCol && originalToPiece == EMPTY) {
-							epPawnSquare = ((square - 1) / 8) * 8 + toCol + 1;
-							originalEpPiece = PieceDetails(epPawnSquare);
-							setPiece(epPawnSquare, EMPTY);
-						}
-					}
-
-					// Execute pseudo-move
-					setPiece(toSquare, pieceDetails);
-					setPiece(square, EMPTY);
-
-					// Check if our king is safe after this move
-					if (!isInCheck(pieceColor)) {
-						legalMoves |= (1ULL << toIdx);
-					}
-
-					// Revert board state back to normal
-					setPiece(square, pieceDetails);
-					setPiece(toSquare, originalToPiece);
-					if (epPawnSquare != 0) {
-						setPiece(epPawnSquare, originalEpPiece);
-					}
-				}
-
-				return legalMoves;
-			}
+			WHITE = 0b1000,
+			BLACK = 0b0000,
 		};
+
+		enum: uint8_t {
+			VALUE_KING = 0,
+			VALUE_QUEEN = 7,
+			VALUE_KNIGHT = 3,
+			VALUE_BISHOP = 3,
+			VALUE_ROOK = 5,
+			VALUE_PAWN = 1
+		};
+
+		uint8_t PieceDetails(uint8_t square) {
+			// Use: Just make use of the MACROS
+			// 	> Note that value range is [1, 64]
+			// 	details = PieceDetails(64);
+			// 	type = details & 0b0111;
+			// 	color = details & 0b1000;
+			// 	if (type == ROOK) ...
+			uint8_t idx = square - 1;
+			uint8_t arrayIdx = idx / 16;
+			uint8_t bitOffset = (idx % 16) * 4;
+
+			return ((boardData[arrayIdx] >> bitOffset) & 0xFULL);
+		}
+
+		bool MovePiece(int from, int to) {
+			uint16_t packedMove = moveDetails(from, to);
+			if (packedMove == FLAG_INVALID) {
+				return false;
+			}
+
+			uint16_t flag = packedMove & 0xF000;
+			uint8_t pieceDetails = PieceDetails(from);
+			int nextEnPassant = 0;
+
+			// Handle special cases first:
+			if (flag == FLAG_EN_PASSANT) {
+				int epIdx = ((from - 1) / 8) * 8 + ((to - 1) % 8);
+				setPiece(epIdx + 1, EMPTY);
+			} else if (flag == FLAG_DOUBLE_PAWN_PUSH) {
+				nextEnPassant = (from + to) / 2;
+			} else if (flag == FLAG_KING_CASTLE) {
+				setPiece(to - 1, PieceDetails(to + 1));
+				setPiece(to + 1, EMPTY);
+			} else if (flag == FLAG_QUEEN_CASTLE) {
+				setPiece(to + 1, PieceDetails(to - 2));
+				setPiece(to - 2, EMPTY);
+			}
+
+			// Handle promotion
+			if (flag >= FLAG_PROMOTION_KNIGHT) {
+				uint8_t color = GET_PIECE_COLOR(pieceDetails);
+				if (flag == FLAG_PROMOTION_QUEEN || flag == FLAG_PROMPT_CAPT_QUEEN) pieceDetails = QUEEN | color;
+				else if (flag == FLAG_PROMOTION_ROOK || flag == FLAG_PROMPT_CAPT_ROOK) pieceDetails = ROOK | color;
+				else if (flag == FLAG_PROMOTION_BISHOP || flag == FLAG_PROMPT_CAPT_BISHOP) pieceDetails = BISHOP | color;
+				else if (flag == FLAG_PROMOTION_KNIGHT || flag == FLAG_PROMPT_CAPT_KNIGHT) pieceDetails = KNIGHT | color;
+			}
+
+			// Update castling rights if Kings or Rooks move, or if a Rook is captured
+			if (from == 5) { // White King
+				whiteCanCastleKingSide = false;
+				whiteCanCastleQueenSide = false;
+			} else if (from == 61) { // Black King
+				blackCanCastleKingSide = false;
+				blackCanCastleQueenSide = false;
+			}
+
+			// Update rights if a rook moves from its starting position or is captured on its starting position
+			if (from == 1 || to == 1) whiteCanCastleQueenSide = false;
+			if (from == 8 || to == 8) whiteCanCastleKingSide = false;
+			if (from == 57 || to == 57) blackCanCastleQueenSide = false;
+			if (from == 64 || to == 64) blackCanCastleKingSide = false;
+
+			// Apply the structural board changes
+			setPiece(to, pieceDetails);
+			setPiece(from, EMPTY);
+
+			// Save the en passant state (resets to 0 if no double pawn push occurred)
+			enPasantSquare = nextEnPassant;
+
+			return true;
+		}
+
+		void SetBoardClassical() {
+			// Set all bits to 0:
+			for (int i = 0; i < 4; ++i) boardData[i] = 0;
+
+			for (int i = 9; i <= 16; i++) setPiece(i, PAWN | WHITE);
+			setPiece(1, ROOK | WHITE);
+			setPiece(2, KNIGHT | WHITE);
+			setPiece(3, BISHOP | WHITE);
+			setPiece(4, QUEEN | WHITE);
+			setPiece(5, KING | WHITE);
+			setPiece(6, BISHOP | WHITE);
+			setPiece(7, KNIGHT | WHITE);
+			setPiece(8, ROOK | WHITE);
+
+			for (int i = 49; i <= 56; i++) setPiece(i, PAWN);
+			setPiece(57, ROOK | BLACK);
+			setPiece(58, KNIGHT | BLACK);
+			setPiece(59, BISHOP | BLACK);
+			setPiece(60, QUEEN | BLACK);
+			setPiece(61, KING | BLACK);
+			setPiece(62, BISHOP | BLACK);
+			setPiece(63, KNIGHT | BLACK);
+			setPiece(64, ROOK | BLACK);
+
+			whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
+		}
+
+		void SetBoardWithDataFromFile(uint64_t boardDataFromFile[4]) {
+			for (int i = 0; i < 4; i++) {
+				boardData[i] = boardDataFromFile[i];
+			}
+		}
+
+		void DEBUG_printCurrentBoard() {
+			SDL_Log("Board: ");
+			for (int i = 0; i < 4; i++) {
+				SDL_Log("%zu", boardData[0]);
+			}
+			SDL_Log("\n");
+		}
+
+		uint64_t getValidMoves(uint8_t square) {
+			uint64_t validMoves;
+
+			// Calculate valid moves:
+			uint8_t pieceDetails = PieceDetails(square);
+			uint8_t pieceType = GET_PIECE_TYPE(pieceDetails), pieceColor = GET_PIECE_COLOR(pieceDetails);
+
+			switch (pieceType) {
+				case PAWN: {
+					validMoves = generatePawnMoves(square);
+					break;
+				}
+
+				case ROOK: {
+					validMoves = generateRookMoves(square);
+					break;
+				}
+
+				case KNIGHT: {
+					validMoves = generateKnightMoves(square);
+					break;
+				}
+
+				case BISHOP: {
+					validMoves = generateBishopMoves(square);
+					break;
+				}
+
+				case QUEEN: {
+					validMoves = generateQueenMoves(square);
+					break;
+				}
+
+				case KING: {
+					validMoves = generateKingMoves(square);
+					break;
+				}
+
+				case EMPTY:
+				default: {
+					validMoves = 0;
+					break;
+				}
+			}
+
+			// Validate if the move is possible or not i.e
+			// - will moving the piece cause check
+			// - will moving the piece block check
+			// Basically look into future XD
+
+			// Filter legal moves by simulating them
+			// Why simulate:
+			// 	Cause I can't find any other solution
+			// 	The problem: can't find if doing said move will not result in check
+			// 	and cause 64 only square, the total worst case calculation should be pretty small (I hope XD)
+			// TODO: find faster, better solution, maybe parallelism but that is not the best I think
+			uint64_t legalMoves = 0;
+			for (int toIdx = 0; toIdx < 64; ++toIdx) {
+				if ((validMoves & (1ULL << toIdx)) == 0) continue;
+
+				uint8_t toSquare = toIdx + 1;
+				uint8_t originalToPiece = PieceDetails(toSquare);
+
+				// Track state for en passant simulations
+				uint8_t epPawnSquare = 0;
+				uint8_t originalEpPiece = EMPTY;
+				if (pieceType == PAWN && toSquare == enPasantSquare) {
+					int fromCol = (square - 1) % 8;
+					int toCol = toIdx % 8;
+					if (fromCol != toCol && originalToPiece == EMPTY) {
+						epPawnSquare = ((square - 1) / 8) * 8 + toCol + 1;
+						originalEpPiece = PieceDetails(epPawnSquare);
+						setPiece(epPawnSquare, EMPTY);
+					}
+				}
+
+				// Execute pseudo-move
+				setPiece(toSquare, pieceDetails);
+				setPiece(square, EMPTY);
+
+				// Check if our king is safe after this move
+				if (!isInCheck(pieceColor)) {
+					legalMoves |= (1ULL << toIdx);
+				}
+
+				// Revert board state back to normal
+				setPiece(square, pieceDetails);
+				setPiece(toSquare, originalToPiece);
+				if (epPawnSquare != 0) {
+					setPiece(epPawnSquare, originalEpPiece);
+				}
+			}
+			return legalMoves;
+		}
+	};
 
 	struct AppState {
 		void* clayArenaMemory;
@@ -1006,12 +1004,21 @@ namespace Clay {
 						bool isValidMove = (validMoves & (1ULL << (squareIndex - 1))) != 0;
 
 						Clay_Color squareColor = isLight ? COLOR_WHITE_SQUARE : COLOR_DARK_SQUARE;
-						if (isSelected) {
-							squareColor = { 255, 255, 100, 255 }; // Yellow highlight
-						} else if (isValidMove && piece != App::ChessEngine::EMPTY) {
-							squareColor = COLOR_VALID_CAPTURE;
-						} else if (GET_PIECE_TYPE(piece) == App::ChessEngine::KING && appState.chessBoard.isInCheck(isLight? App::ChessEngine::BLACK: App::ChessEngine::WHITE)) {
-							squareColor = COLOR_IN_CHECK;
+
+						if (GET_PIECE_TYPE(piece) != App::ChessEngine::EMPTY) {
+							if (appState.chessBoard.isInCheck(GET_PIECE_COLOR(piece))) {
+								if (appState.chessBoard.isCheckmate(GET_PIECE_COLOR(piece))) {
+									squareColor = COLOR_IN_CHECK;
+								} else if (GET_PIECE_TYPE(piece) == App::ChessEngine::KING) {
+									squareColor = COLOR_IN_CHECK;
+								}
+							} else if (appState.chessBoard.isStalemate(GET_PIECE_COLOR(piece))) {
+								squareColor = COLOR_VALID_CAPTURE;
+							} else if (isValidMove) {
+								squareColor = COLOR_VALID_CAPTURE;
+							} else  if (isSelected) {
+								squareColor = { 255, 255, 100, 255 }; // Yellow highlight
+							}
 						}
 
 						CLAY(CLAY_IDI("Column", squareIndex), {
