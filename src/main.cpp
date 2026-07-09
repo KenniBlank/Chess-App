@@ -878,7 +878,6 @@ namespace App {
 		return (7 - row) * 8 + col + 1;
 	}
 
-
 	// Returns which promotion choice (0=Queen, 1=Rook, 2=Bishop, 3=Knight) the mouse is over, or
 	// -1 if the click didn't land on any choice cell
 	inline int GetPromotionChoiceFromMouse(float x, float y, float windowW, float windowH) {
@@ -898,7 +897,6 @@ namespace App {
 		}
 		return -1;
 	}
-
 
 	void LoadChessPieces(AppState* appState) {
 		// THIS FUNCTION WAS CREATED WITH THE HELP OF AI
@@ -977,7 +975,7 @@ namespace App {
 		loadPiece(ChessEngine::BLACK | ChessEngine::QUEEN, "bQ.svg");
 		loadPiece(ChessEngine::BLACK | ChessEngine::KING, "bK.svg");
 	}
-	}
+}
 
 namespace Clay {
 	static bool g_reinit_clay;
@@ -1160,7 +1158,7 @@ namespace Clay {
 						.childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER }
 					},
 					.backgroundColor = currentCellColor,
-					.cornerRadius = CLAY_CORNER_RADIUS(8),
+					.cornerRadius = CLAY_CORNER_RADIUS(6),
 				}) {
 					SDL_Texture *tex = appState.pieceTextures[choicePieces[i] | promotingColor];
 					if (tex) {
