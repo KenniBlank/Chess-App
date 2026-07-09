@@ -12,6 +12,13 @@
 // 	- [x] Pawn Moves: en pasant
 // 	- [x] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
 // - [x] Render Valid Moves in UI
+// - [x] Pawn Promotion options
+// - [ ] Game History and Export/Import
+// 	- [ ] Game Stack so that prev moves can be visualized
+// 	- [ ] Import/Export the game
+// - [ ] UI touch up
+// - [ ] Archive, May upgrade to use minMax AI for 1P game or even stockfish
+
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
@@ -25,9 +32,9 @@
 #include "clay_renderer_SDL3.c"
 
 #define METADATA_TYPE_STRING "APP/GAME"
-#define METADATA_NAME "PLACEHOLDER"
+#define METADATA_NAME "Simple 2P Chess"
 #define METADATA_IDENTIFIER "PLACEHOLDER"
-#define METADATA_VERSION "0.0.1"
+#define METADATA_VERSION "0.1.0"
 #define TITLE "PLACEHOLDER"
 #define UNPACK_COLOR(rgba) rgba.r, rgba.g, rgba.b, rgba.a
 #define FPS 24.0f
@@ -58,9 +65,14 @@ inline const std::filesystem::path& Assets() {
 	return path;
 }
 
-#define BOARD_SIZE_PERCENT 0.9f
-#define BOARD_OUTER_PADDING 10
+#define BOARD_SIZE_PERCENT 0.9f // Window W/H * this
+#define BOARD_OUTER_PADDING(windowH, windowW) static_cast<uint8_t>(fmin(windowH, windowW) * 0.01f)
 #define PIECE_SIZE_PERCENT 0.85f // This is in regards to how big the square containing the piece is
+
+#define PROMO_CELL_SIZE(windowW, windowH) static_cast<float>(fmin(windowH, windowW) * BOARD_SIZE_PERCENT / 8.0f)
+#define PROMO_CELL_GAP(windowW, windowH) BOARD_OUTER_PADDING(windowH, windowW)
+#define PROMO_PANEL_PADDING(windowW, windowH) BOARD_OUTER_PADDING(windowH, windowW)
+#define PROMO_CHOICE_COUNT 4
 
 namespace App {
 	class ChessEngine {
@@ -606,7 +618,7 @@ namespace App {
 			return ((boardData[arrayIdx] >> bitOffset) & 0xFULL);
 		}
 
-		bool MovePiece(int from, int to) {
+		bool MovePiece(int from, int to, uint8_t promotionType = QUEEN) {
 			uint16_t packedMove = moveDetails(from, to);
 			if (packedMove == FLAG_INVALID) {
 				return false;
@@ -631,12 +643,17 @@ namespace App {
 			}
 
 			// Handle promotion
+			// if (flag >= FLAG_PROMOTION_KNIGHT) {
+			// 	uint8_t color = GET_PIECE_COLOR(pieceDetails);
+			// 	if (flag == FLAG_PROMOTION_QUEEN || flag == FLAG_PROMPT_CAPT_QUEEN) pieceDetails = QUEEN | color;
+			// 	else if (flag == FLAG_PROMOTION_ROOK || flag == FLAG_PROMPT_CAPT_ROOK) pieceDetails = ROOK | color;
+			// 	else if (flag == FLAG_PROMOTION_BISHOP || flag == FLAG_PROMPT_CAPT_BISHOP) pieceDetails = BISHOP | color;
+			// 	else if (flag == FLAG_PROMOTION_KNIGHT || flag == FLAG_PROMPT_CAPT_KNIGHT) pieceDetails = KNIGHT | color;
+			// }
 			if (flag >= FLAG_PROMOTION_KNIGHT) {
 				uint8_t color = GET_PIECE_COLOR(pieceDetails);
-				if (flag == FLAG_PROMOTION_QUEEN || flag == FLAG_PROMPT_CAPT_QUEEN) pieceDetails = QUEEN | color;
-				else if (flag == FLAG_PROMOTION_ROOK || flag == FLAG_PROMPT_CAPT_ROOK) pieceDetails = ROOK | color;
-				else if (flag == FLAG_PROMOTION_BISHOP || flag == FLAG_PROMPT_CAPT_BISHOP) pieceDetails = BISHOP | color;
-				else if (flag == FLAG_PROMOTION_KNIGHT || flag == FLAG_PROMPT_CAPT_KNIGHT) pieceDetails = KNIGHT | color;
+				// Apply the selected promotion type:
+				pieceDetails = promotionType | color;
 			}
 
 			// Update castling rights if Kings or Rooks move, or if a Rook is captured
@@ -689,20 +706,6 @@ namespace App {
 			setPiece(64, ROOK | BLACK);
 
 			whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
-		}
-
-		void SetBoardWithDataFromFile(uint64_t boardDataFromFile[4]) {
-			for (int i = 0; i < 4; i++) {
-				boardData[i] = boardDataFromFile[i];
-			}
-		}
-
-		void DEBUG_printCurrentBoard() {
-			SDL_Log("Board: ");
-			for (int i = 0; i < 4; i++) {
-				SDL_Log("%zu", boardData[0]);
-			}
-			SDL_Log("\n");
 		}
 
 		uint64_t getValidMoves(uint8_t square) {
@@ -799,6 +802,15 @@ namespace App {
 			}
 			return legalMoves;
 		}
+
+		// True if playing from->to would be a pawn promotion
+		bool IsPromotionMove(int from, int to) {
+			if (from < 1 || from > 64 || to < 1 || to > 64) return false;
+			uint16_t packed = moveDetails(from, to);
+			if (packed == FLAG_INVALID) return false;
+			uint16_t flag = packed & 0xF000;
+			return flag >= FLAG_PROMOTION_KNIGHT; // Covers plain promotions and capture-promotions alike
+		}
 	};
 
 	struct AppState {
@@ -829,12 +841,17 @@ namespace App {
 		int selectedSquare = 0;
 		bool isDragging = false;
 
+		// When a pawn move reaches the back rank, we pause here and show a piece picker instead of committing the move immediately
+		// Both non-zero means "awaiting a promotion choice"
+		int promotionFromSquare = 0;
+		int promotionToSquare = 0;
+
 		SDL_Texture* pieceTextures[16]; // Texture cache for pieces
 	};
 
 	inline int GetSquareFromMouse(float x, float y, float windowW, float windowH, bool isWhitePerspective = true) {
 		float boardSize = fmin(windowH, windowW) * BOARD_SIZE_PERCENT;
-		uint16_t padding = BOARD_OUTER_PADDING;
+		uint16_t padding = BOARD_OUTER_PADDING(windowH, windowW);
 
 		// Calculate the physical start coordinates of the board container
 		float boardStartX = (windowW - boardSize) / 2.0f;
@@ -861,6 +878,28 @@ namespace App {
 		return (7 - row) * 8 + col + 1;
 	}
 
+
+	// Returns which promotion choice (0=Queen, 1=Rook, 2=Bishop, 3=Knight) the mouse is over, or
+	// -1 if the click didn't land on any choice cell
+	inline int GetPromotionChoiceFromMouse(float x, float y, float windowW, float windowH) {
+		float panelWidth = PROMO_CHOICE_COUNT * PROMO_CELL_SIZE(windowW, windowH) + (PROMO_CHOICE_COUNT - 1) * PROMO_CELL_GAP(windowW, windowH) + PROMO_PANEL_PADDING(windowW, windowH) * 2.0f;
+		float panelHeight = PROMO_CELL_SIZE(windowW, windowH) + PROMO_PANEL_PADDING(windowW, windowH) * 2.0f;
+
+		float panelX = (windowW - panelWidth) / 2.0f;
+		float panelY = (windowH - panelHeight) / 2.0f;
+
+		for (int i = 0; i < PROMO_CHOICE_COUNT; ++i) {
+			float cellX = panelX + PROMO_PANEL_PADDING(windowW, windowH) + i * (PROMO_CELL_SIZE(windowW, windowH) + PROMO_CELL_GAP(windowW, windowH));
+			float cellY = panelY + PROMO_PANEL_PADDING(windowW, windowH);
+
+			if (x >= cellX && x < cellX + PROMO_CELL_SIZE(windowW, windowH) && y >= cellY && y < cellY + PROMO_CELL_SIZE(windowW, windowH)) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+
 	void LoadChessPieces(AppState* appState) {
 		// THIS FUNCTION WAS CREATED WITH THE HELP OF AI
 		// I just didn't know how so this is something I copy pasted from gemini. If any errors occur in this code and I can't debug, it's from here
@@ -884,7 +923,7 @@ namespace App {
 		// 3. Calculate target piece size based on the window constraints and board layout percentages
 		// Your layout tracks: boardSize = fmin(windowH, windowW) * BOARD_SIZE_PERCENT
 		float maxPossibleBoardSize = fmin(screenWidth, screenHeight) * BOARD_SIZE_PERCENT;
-		float maxSquareSize = (maxPossibleBoardSize - (BOARD_OUTER_PADDING * 2.0f)) / 8.0f;
+		float maxSquareSize = (maxPossibleBoardSize - (BOARD_OUTER_PADDING(screenWidth, screenHeight) * 2.0f)) / 8.0f;
 
 		int targetWidth = static_cast<int>(maxSquareSize * PIECE_SIZE_PERCENT);
 		int targetHeight = targetWidth;
@@ -964,7 +1003,7 @@ namespace Clay {
 		constexpr Clay_Color COLOR_IN_CHECK = {200, 50, 50, 255};
 
 		float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
-		float squareSize = (boardSize - (BOARD_OUTER_PADDING * 2.0f)) / 8.0f;
+		float squareSize = (boardSize - (BOARD_OUTER_PADDING(appState.Options.windowHeight, appState.Options.windowWidth) * 2.0f)) / 8.0f;
 
 		uint64_t validMoves = 0;
 		if (appState.selectedSquare >= 1 && appState.selectedSquare <= 64) {
@@ -977,7 +1016,7 @@ namespace Clay {
 					.width = CLAY_SIZING_FIXED(boardSize),
 					.height = CLAY_SIZING_FIXED(boardSize)
 				},
-				.padding = CLAY_PADDING_ALL(BOARD_OUTER_PADDING),
+				.padding = CLAY_PADDING_ALL(BOARD_OUTER_PADDING(appState.Options.windowHeight, appState.Options.windowWidth)),
 				.layoutDirection = CLAY_TOP_TO_BOTTOM,
 			},
 			.backgroundColor = COLOR_CHESS_BOARD_BG
@@ -1062,6 +1101,80 @@ namespace Clay {
 		}
 	};
 
+	void __PromotionPicker__(App::AppState &appState) {
+		if (appState.promotionToSquare == 0) return;
+
+		constexpr Clay_Color COLOR_BACKDROP = {0, 0, 0, 160};
+		constexpr Clay_Color COLOR_PANEL = {235, 235, 235, 255};
+		constexpr Clay_Color COLOR_CELL = {215, 215, 215, 255};
+		constexpr Clay_Color COLOR_CELL_HOVER = {180, 180, 180, 255};
+
+		float windowW = (float)appState.Options.windowWidth;
+		float windowH = (float)appState.Options.windowHeight;
+
+
+		float panelWidth = PROMO_CHOICE_COUNT * PROMO_CELL_SIZE(windowW, windowH) + (PROMO_CHOICE_COUNT - 1) * PROMO_CELL_GAP(windowW, windowH) + PROMO_PANEL_PADDING(windowW, windowH) * 2.0f;
+		float panelHeight = PROMO_CELL_SIZE(windowW, windowH) + PROMO_PANEL_PADDING(windowW, windowH) * 2.0f;
+		float panelX = (windowW - panelWidth) / 2.0f;
+		float panelY = (windowH - panelHeight) / 2.0f;
+
+		int hoveredChoice = App::GetPromotionChoiceFromMouse(appState.mouseX, appState.mouseY, windowW, windowH);
+		uint8_t promotingColor = GET_PIECE_COLOR(appState.chessBoard.PieceDetails(appState.promotionFromSquare));
+		uint8_t choicePieces[] = {
+			App::ChessEngine::QUEEN, App::ChessEngine::ROOK,
+			App::ChessEngine::BISHOP, App::ChessEngine::KNIGHT
+		};
+
+		CLAY(CLAY_ID("PromotionBackdrop"), {
+			.layout = { .sizing = { .width = CLAY_SIZING_GROW(), .height = CLAY_SIZING_GROW() } },
+			.backgroundColor = COLOR_BACKDROP,
+			.floating = {
+				.offset = { .x = 0, .y = 0 },
+				.zIndex = 200,
+				.pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
+				.attachTo = CLAY_ATTACH_TO_PARENT,
+			},
+		});
+
+		CLAY(CLAY_ID("PromotionPanel"), {
+			.layout = {
+				.sizing = { .width = CLAY_SIZING_FIXED(panelWidth), .height = CLAY_SIZING_FIXED(panelHeight) },
+				.padding = CLAY_PADDING_ALL((uint16_t)PROMO_PANEL_PADDING(windowW, windowH)),
+				.childGap = (uint16_t)PROMO_CELL_GAP(windowW, windowH),
+				.layoutDirection = CLAY_LEFT_TO_RIGHT,
+			},
+			.backgroundColor = COLOR_PANEL,
+			.cornerRadius = CLAY_CORNER_RADIUS(12),
+			.floating = {
+				.offset = { .x = panelX, .y = panelY },
+				.zIndex = 201,
+				.pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
+				.attachTo = CLAY_ATTACH_TO_PARENT,
+			},
+		}) {
+			for (int i = 0; i < PROMO_CHOICE_COUNT; ++i) {
+				Clay_Color currentCellColor = (i == hoveredChoice) ? COLOR_CELL_HOVER : COLOR_CELL;
+				CLAY(CLAY_IDI("PromotionChoice", i), {
+					.layout = {
+						.sizing = { .width = CLAY_SIZING_FIXED(PROMO_CELL_SIZE(windowW, windowH)), .height = CLAY_SIZING_FIXED(PROMO_CELL_SIZE(windowW, windowH)) },
+						.childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER }
+					},
+					.backgroundColor = currentCellColor,
+					.cornerRadius = CLAY_CORNER_RADIUS(8),
+				}) {
+					SDL_Texture *tex = appState.pieceTextures[choicePieces[i] | promotingColor];
+					if (tex) {
+						float iconSize = PROMO_CELL_SIZE(windowW, windowH) * PIECE_SIZE_PERCENT;
+						CLAY(CLAY_IDI("PromotionIcon", i), {
+							.layout = { .sizing = { .width = CLAY_SIZING_FIXED(iconSize), .height = CLAY_SIZING_FIXED(iconSize) } },
+							.image = { .imageData = tex },
+						});
+					}
+				}
+			}
+		}
+	}
+
 	Clay_RenderCommandArray ClayCreateLayout(App::AppState &appState, float deltaTime) {
 		Clay_BeginLayout();
 
@@ -1084,7 +1197,7 @@ namespace Clay {
 				uint8_t draggedPiece = appState.chessBoard.PieceDetails(appState.selectedSquare);
 				if (draggedPiece != App::ChessEngine::EMPTY) {
 					float boardSize = fmin(appState.Options.windowHeight, appState.Options.windowWidth) * BOARD_SIZE_PERCENT;
-					float squareSize = (boardSize - BOARD_OUTER_PADDING * 2) / 8.0f;
+					float squareSize = (boardSize - BOARD_OUTER_PADDING(appState.Options.windowHeight, appState.Options.windowWidth) * 2) / 8.0f;
 					float pieceSize = squareSize * PIECE_SIZE_PERCENT;
 
 					CLAY(CLAY_ID("DraggedPiece"), {
@@ -1101,6 +1214,8 @@ namespace Clay {
 					});
 				}
 			}
+
+			__PromotionPicker__(appState);
 		}
 
 		return Clay_EndLayout(deltaTime);
@@ -1199,7 +1314,16 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 }
 
 inline void MovePieces(App::AppState *appState, int sq) {
-	if (appState->chessBoard.MovePiece(appState->selectedSquare, sq)) {
+	int from = appState->selectedSquare;
+
+	if (appState->chessBoard.IsPromotionMove(from, sq)) {
+		appState->promotionFromSquare = from;
+		appState->promotionToSquare = sq;
+		appState->selectedSquare = 0;
+		return;
+	}
+
+	if (appState->chessBoard.MovePiece(from, sq)) {
 		// TODO: Move is valid so save to a global data set describing state of the game
 		appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
 
@@ -1217,6 +1341,32 @@ inline void MovePieces(App::AppState *appState, int sq) {
 	appState->selectedSquare = 0;
 }
 
+// Called once the user picks a piece from the promotion overlay; actually commits the move.
+inline void CompletePromotion(App::AppState *appState, uint8_t chosenPieceType) {
+	if (appState->chessBoard.MovePiece(appState->promotionFromSquare, appState->promotionToSquare, chosenPieceType)) {
+		appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
+
+		uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
+
+		if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
+			SDL_Log("Game Over: Checkmate!");
+		} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
+			SDL_Log("Game Over: Stalemate!");
+		}
+	}
+
+	// Clear promotion state
+	appState->promotionFromSquare = 0;
+	appState->promotionToSquare = 0;
+	appState->selectedSquare = 0;
+}
+
+inline void CancelPendingPromotion(App::AppState *appState) {
+	appState->promotionFromSquare = 0;
+	appState->promotionToSquare = 0;
+	appState->selectedSquare = 0;
+}
+
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 	auto *appState = static_cast<App::AppState*>(appstate);
 
@@ -1231,12 +1381,6 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 				case SDLK_ESCAPE: {
 					return SDL_APP_SUCCESS;
 				}
-
-				case SDLK_D: {
-					appState->chessBoard.DEBUG_printCurrentBoard();
-					break;
-				}
-
 			}
 			break;
 		}
@@ -1258,8 +1402,30 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 		case SDL_EVENT_MOUSE_BUTTON_DOWN: {
 			if (event->button.button == SDL_BUTTON_LEFT) {
 				appState->mouseLeftDown = true;
-				int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move || !appState->Options.flipBoardOnMoveSwitch);
 
+				// Intercept clicks if promotion UI is active
+				if (appState->promotionToSquare != 0) {
+					int choice = App::GetPromotionChoiceFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight);
+
+					if (choice != -1) {
+						// Order matters! this is a copy of another variable of same name.
+						// DON'T CHANGE
+						uint8_t choicePieces[] = {
+							App::ChessEngine::QUEEN, App::ChessEngine::ROOK,
+							App::ChessEngine::BISHOP, App::ChessEngine::KNIGHT
+						};
+						CompletePromotion(appState, choicePieces[choice]);
+					} else {
+						// Clicked outside the picker, cancel the promotion
+						CancelPendingPromotion(appState);
+					}
+
+					// Break out entirely so we don't accidentally select a piece behind the UI
+					break;
+				}
+
+				// Board Interaction:
+				int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chessBoard.whites_turn_to_move || !appState->Options.flipBoardOnMoveSwitch);
 				if (sq != 0) {
 					if (appState->selectedSquare == 0) {
 						uint8_t pieceDetails = appState->chessBoard.PieceDetails(sq);
