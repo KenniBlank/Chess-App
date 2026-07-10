@@ -3,7 +3,7 @@
 // - [x] Chess Piece Rendering
 // - [x] Drag / Select Moves option
 // - [x] Allow 1 move per play on each side, flip board depending on whose's turn
-// - [ ] On selecting piece, show and allow only valid moves
+// - [x] On selecting piece, show and allow only valid moves
 // 	- [x] Rook Moves
 // 	- [x] Knight Moves
 // 	- [x] Bishop Moves
@@ -13,7 +13,7 @@
 // 	- [x] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
 // - [x] Render Valid Moves in UI
 // - [x] Pawn Promotion options
-// - [ ] Halfmove/ Fullmove i.e 50 move rule: If no capture/ pawn advance in that many moves (50 each), draw
+// - [x] Halfmove/ Fullmove i.e 50 move rule: If no capture/ pawn advance in that many moves (50 each), draw
 // - [ ] Game History and Export/Import
 // 	- [x] FEN
 // 	- [ ] PGN
@@ -655,6 +655,23 @@ namespace App {
 
 			uint16_t flag = packedMove & 0xF000;
 			uint8_t pieceDetails = PieceDetails(from);
+
+			// Halfmove clock
+			bool isPawnMove = GET_PIECE_TYPE(pieceDetails) == PAWN;
+			bool isCapture =
+				flag == FLAG_CAPTURE ||
+				flag == FLAG_EN_PASSANT ||
+				flag == FLAG_PROMPT_CAPT_KNIGHT ||
+				flag == FLAG_PROMPT_CAPT_BISHOP ||
+				flag == FLAG_PROMPT_CAPT_ROOK ||
+				flag == FLAG_PROMPT_CAPT_QUEEN;
+
+			if (isPawnMove || isCapture) {
+				halfMoveCount = 0;
+			} else {
+				halfMoveCount++;
+			}
+
 			int nextEnPassant = 0;
 
 			// Handle special cases first:
@@ -693,47 +710,27 @@ namespace App {
 			if (from == 57 || to == 57) blackCanCastleQueenSide = false;
 			if (from == 64 || to == 64) blackCanCastleKingSide = false;
 
-			// Apply the structural board changes
+			// Move the fucking pieces finally
 			setPiece(to, pieceDetails);
 			setPiece(from, EMPTY);
 
 			// Save the en passant state (resets to 0 if no double pawn push occurred)
 			enPasantSquare = nextEnPassant;
 
+			// Update fullmove counter (after Black moves)
+			if (!whites_turn_to_move) {
+				fullMoveCount++;
+			}
+
+			// Switch side to move
+			whites_turn_to_move = !whites_turn_to_move;
+
 			return true;
 		}
 
-		void SetBoardClassical(void) {
-			ImportFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+		void SetBoard(const std::string FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") {
+			SetFEN(FEN);
 			return;
-			// Previous Version:
-			// // Set all bits to 0:
-			// for (int i = 0; i < 4; ++i) boardData[i] = 0;
-
-			// for (int i = 9; i <= 16; i++) setPiece(i, PAWN | WHITE);
-			// setPiece(1, ROOK | WHITE);
-			// setPiece(2, KNIGHT | WHITE);
-			// setPiece(3, BISHOP | WHITE);
-			// setPiece(4, QUEEN | WHITE);
-			// setPiece(5, KING | WHITE);
-			// setPiece(6, BISHOP | WHITE);
-			// setPiece(7, KNIGHT | WHITE);
-			// setPiece(8, ROOK | WHITE);
-
-			// for (int i = 49; i <= 56; i++) setPiece(i, PAWN);
-			// setPiece(57, ROOK | BLACK);
-			// setPiece(58, KNIGHT | BLACK);
-			// setPiece(59, BISHOP | BLACK);
-			// setPiece(60, QUEEN | BLACK);
-			// setPiece(61, KING | BLACK);
-			// setPiece(62, BISHOP | BLACK);
-			// setPiece(63, KNIGHT | BLACK);
-			// setPiece(64, ROOK | BLACK);
-
-			// whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
-
-			// fullMoveCount = 1; // i.e this is first full move
-			// halfMoveCount = 0; // i.e first move of game hasn't been played
 		}
 
 		bool IsPromotionMove(int from, int to) {
@@ -854,7 +851,7 @@ namespace App {
 			data[2] = '\0';
 		}
 
-		bool ImportFEN(const std::string &FEN) {
+		bool SetFEN(const std::string &FEN) {
 			// Returns true if valid FEN else false
 			//
 			// Starting Position (Classical):
@@ -876,7 +873,7 @@ namespace App {
 			blackCanCastleKingSide = false;
 			blackCanCastleQueenSide = false;
 
-			enPasantSquare = -1;
+			enPasantSquare = 0;
 
 			halfMoveCount = 0;
 			fullMoveCount = 1;
@@ -976,13 +973,13 @@ namespace App {
 				int file = fileChar - 'a';
 				int rank = rankChar - '1';
 
-				enPasantSquare = rank * 8 + file;
+				enPasantSquare = (rank * 8 + file) + 1;
 			}
 
 			return true;
 		}
 
-		std::string ExportFEN(void) {
+		std::string GetFEN(void) {
 			std::stringstream fen;
 
 			// 1.
@@ -1051,7 +1048,7 @@ namespace App {
 
 			// 4.
 			fen << ' ';
-			if (enPasantSquare == -1) {
+			if (enPasantSquare == 0) {
 				fen << '-';
 			} else {
 				char square[3];
@@ -1236,8 +1233,6 @@ namespace App {
 	inline void CompletePromotion(App::AppState *appState, uint8_t chosenPieceType) {
 		// Called once the user picks a piece from the promotion overlay;
 		if (appState->chessBoard.MovePiece(appState->promotionFromSquare, appState->promotionToSquare, chosenPieceType)) {
-			appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
-
 			uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
 
 			if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
@@ -1272,8 +1267,6 @@ namespace App {
 
 		if (appState->chessBoard.MovePiece(from, sq)) {
 			// TODO: Move is valid so save to a global data set describing state of the game
-			appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
-
 			// Evaluate game over conditions for the player whose turn it now is
 			uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
 
@@ -1577,9 +1570,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 	}
 	*appstate = appState;
 
-	appState->chessBoard.SetBoardClassical();
-	// appState->chessBoard.ImportFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
-
+	appState->chessBoard.SetBoard();
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		return SDL_APP_FAILURE;
 	}
@@ -1645,8 +1636,8 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 				}
 
 				case SDLK_S: {
-					SDL_Log("FEN Current State: %s\n", appState->chessBoard.ExportFEN().c_str());
-					SDL_SetClipboardText(appState->chessBoard.ExportFEN().c_str());
+					SDL_Log("FEN Current State: %s\n", appState->chessBoard.GetFEN().c_str());
+					SDL_SetClipboardText(appState->chessBoard.GetFEN().c_str());
 				}
 			}
 			break;
