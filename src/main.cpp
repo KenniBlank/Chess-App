@@ -13,11 +13,13 @@
 // 	- [x] Validate Moves: Block moves that result in check, validate move to only allow moves that doesn't result in check...
 // - [x] Render Valid Moves in UI
 // - [x] Pawn Promotion options
+// - [ ] Halfmove/ Fullmove i.e 50 move rule: If no capture/ pawn advance in that many moves (50 each), draw
 // - [ ] Game History and Export/Import
+// 	- [ ] FEN, PGN
 // 	- [ ] Game Stack so that prev moves can be visualized
 // 	- [ ] Import/Export the game
-// - [ ] UI touch up
-// - [ ] Archive, May upgrade to use minMax AI for 1P game or even stockfish
+// - [ ] UI touch up: animations
+// - [ ] Archive it, May upgrade to use minMax AI for 1P game or even stockfish
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
@@ -107,7 +109,27 @@ namespace App {
 		#define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
 		#define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
 
-		uint64_t boardData[4]; // 1 nibble for each square
+		enum MoveFlags : uint16_t {
+			FLAG_QUIET		= 0x0000,
+			FLAG_DOUBLE_PAWN_PUSH	= 0x1000,
+			FLAG_KING_CASTLE	= 0x2000,
+			FLAG_QUEEN_CASTLE	= 0x3000,
+
+			FLAG_CAPTURE		= 0x4000,
+			FLAG_EN_PASSANT		= 0x5000,
+
+			FLAG_PROMOTION_KNIGHT	= 0x8000,
+			FLAG_PROMOTION_BISHOP	= 0x9000,
+			FLAG_PROMOTION_ROOK	= 0xA000,
+			FLAG_PROMOTION_QUEEN	= 0xB000,
+
+			FLAG_PROMPT_CAPT_KNIGHT	= 0xC000,
+			FLAG_PROMPT_CAPT_BISHOP	= 0xD000,
+			FLAG_PROMPT_CAPT_ROOK	= 0xE000,
+			FLAG_PROMPT_CAPT_QUEEN	= 0xF000,
+
+			FLAG_INVALID		= 0xFFFF
+		};
 
 		inline void setPiece(int square, uint8_t piece_details) {
 			// Explanation:
@@ -123,80 +145,6 @@ namespace App {
 
 			boardData[arrayIdx] &= ~(0xFULL << bitOffset); // Clear the particular Bit
 			boardData[arrayIdx] |= ((uint64_t)(piece_details & 0xFULL) << bitOffset); // Set
-		}
-
-		enum MoveFlags : uint16_t {
-			FLAG_QUIET             = 0x0000,
-			FLAG_DOUBLE_PAWN_PUSH  = 0x1000,
-			FLAG_KING_CASTLE       = 0x2000,
-			FLAG_QUEEN_CASTLE      = 0x3000,
-
-			FLAG_CAPTURE           = 0x4000,
-			FLAG_EN_PASSANT        = 0x5000,
-
-			FLAG_PROMOTION_KNIGHT  = 0x8000,
-			FLAG_PROMOTION_BISHOP  = 0x9000,
-			FLAG_PROMOTION_ROOK    = 0xA000,
-			FLAG_PROMOTION_QUEEN   = 0xB000,
-
-			FLAG_PROMPT_CAPT_KNIGHT = 0xC000,
-			FLAG_PROMPT_CAPT_BISHOP = 0xD000,
-			FLAG_PROMPT_CAPT_ROOK   = 0xE000,
-			FLAG_PROMPT_CAPT_QUEEN  = 0xF000,
-
-			FLAG_INVALID           = 0xFFFF
-		};
-
-		inline uint16_t moveDetails(int from, int to) {
-			if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
-				return FLAG_INVALID;
-			}
-
-			uint8_t fromDetails = PieceDetails(from);
-			uint8_t toDetails = PieceDetails(to);
-
-			if (GET_PIECE_TYPE(fromDetails) == EMPTY) {
-				return FLAG_INVALID;
-			}
-
-			if (toDetails != EMPTY && GET_PIECE_COLOR(fromDetails) == GET_PIECE_COLOR(toDetails)) {
-				return FLAG_INVALID;
-			}
-
-			if ((getValidMoves(from) & (1ULL << (to - 1))) == 0) {
-				return FLAG_INVALID;
-			}
-
-			uint16_t flag = FLAG_QUIET;
-			bool isCapture = (toDetails != EMPTY);
-			uint8_t pieceType = GET_PIECE_TYPE(fromDetails);
-
-			if (pieceType == PAWN) {
-				int fromRow = (from - 1) / 8;
-				int toRow = (to - 1) / 8;
-				int fromCol = (from - 1) % 8;
-				int toCol = (to - 1) % 8;
-
-				if (std::abs(toRow - fromRow) == 2) {
-					flag = FLAG_DOUBLE_PAWN_PUSH;
-				} else if (toCol != fromCol && toDetails == EMPTY) {
-					flag = FLAG_EN_PASSANT;
-				} else if (toRow == 0 || toRow == 7) {
-					flag = isCapture ? FLAG_PROMPT_CAPT_QUEEN : FLAG_PROMOTION_QUEEN;
-				} else if (isCapture) {
-					flag = FLAG_CAPTURE;
-				}
-			} else if (pieceType == KING) {
-				int diff = to - from;
-				if (diff == 2) flag = FLAG_KING_CASTLE;
-				else if (diff == -2) flag = FLAG_QUEEN_CASTLE;
-				else if (isCapture) flag = FLAG_CAPTURE;
-			} else {
-				if (isCapture) flag = FLAG_CAPTURE;
-			}
-
-			// Returns packed layout: [4-bit flag] [6-bit from square] [6-bit to square]
-			return flag | (((from - 1) & 0x3F) << 6) | ((to - 1) & 0x3F);
 		}
 
 		uint64_t generatePawnMoves(uint8_t square) {
@@ -571,6 +519,9 @@ namespace App {
 		}
 
 		public:
+
+		uint64_t boardData[4]; // 1 nibble for each square
+
 		bool whites_turn_to_move;
 
 		bool whiteCanCastleKingSide;
@@ -645,6 +596,59 @@ namespace App {
 			return ((boardData[arrayIdx] >> bitOffset) & 0xFULL);
 		}
 
+		inline uint16_t moveDetails(int from, int to) {
+			// TODO: Created so that in future networking can happen
+			if (from == to || from < 1 || from > 64 || to < 1 || to > 64) {
+				return FLAG_INVALID;
+			}
+
+			uint8_t fromDetails = PieceDetails(from);
+			uint8_t toDetails = PieceDetails(to);
+
+			if (GET_PIECE_TYPE(fromDetails) == EMPTY) {
+				return FLAG_INVALID;
+			}
+
+			if (toDetails != EMPTY && GET_PIECE_COLOR(fromDetails) == GET_PIECE_COLOR(toDetails)) {
+				return FLAG_INVALID;
+			}
+
+			if ((getValidMoves(from) & (1ULL << (to - 1))) == 0) {
+				return FLAG_INVALID;
+			}
+
+			uint16_t flag = FLAG_QUIET;
+			bool isCapture = (toDetails != EMPTY);
+			uint8_t pieceType = GET_PIECE_TYPE(fromDetails);
+
+			if (pieceType == PAWN) {
+				int fromRow = (from - 1) / 8;
+				int toRow = (to - 1) / 8;
+				int fromCol = (from - 1) % 8;
+				int toCol = (to - 1) % 8;
+
+				if (std::abs(toRow - fromRow) == 2) {
+					flag = FLAG_DOUBLE_PAWN_PUSH;
+				} else if (toCol != fromCol && toDetails == EMPTY) {
+					flag = FLAG_EN_PASSANT;
+				} else if (toRow == 0 || toRow == 7) {
+					flag = isCapture ? FLAG_PROMPT_CAPT_QUEEN : FLAG_PROMOTION_QUEEN;
+				} else if (isCapture) {
+					flag = FLAG_CAPTURE;
+				}
+			} else if (pieceType == KING) {
+				int diff = to - from;
+				if (diff == 2) flag = FLAG_KING_CASTLE;
+				else if (diff == -2) flag = FLAG_QUEEN_CASTLE;
+				else if (isCapture) flag = FLAG_CAPTURE;
+			} else {
+				if (isCapture) flag = FLAG_CAPTURE;
+			}
+
+			// Returns packed layout: [4-bit flag] [6-bit from square] [6-bit to square]
+			return flag | (((from - 1) & 0x3F) << 6) | ((to - 1) & 0x3F);
+		}
+
 		bool MovePiece(int from, int to, uint8_t promotionType = QUEEN) {
 			uint16_t packedMove = moveDetails(from, to);
 			if (packedMove == FLAG_INVALID) {
@@ -701,7 +705,7 @@ namespace App {
 			return true;
 		}
 
-		void SetBoardClassical() {
+		void SetBoardClassical(void) {
 			// Set all bits to 0:
 			for (int i = 0; i < 4; ++i) boardData[i] = 0;
 
@@ -726,6 +730,14 @@ namespace App {
 			setPiece(64, ROOK | BLACK);
 
 			whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
+		}
+
+		bool IsPromotionMove(int from, int to) {
+			if (from < 1 || from > 64 || to < 1 || to > 64) return false;
+			uint16_t packed = moveDetails(from, to);
+			if (packed == FLAG_INVALID) return false;
+			uint16_t flag = packed & 0xF000;
+			return flag >= FLAG_PROMOTION_KNIGHT; // Covers plain promotions and capture-promotions alike
 		}
 
 		uint64_t getValidMoves(uint8_t square) {
@@ -823,13 +835,16 @@ namespace App {
 			return legalMoves;
 		}
 
-		// True if playing from->to would be a pawn promotion
-		bool IsPromotionMove(int from, int to) {
-			if (from < 1 || from > 64 || to < 1 || to > 64) return false;
-			uint16_t packed = moveDetails(from, to);
-			if (packed == FLAG_INVALID) return false;
-			uint16_t flag = packed & 0xF000;
-			return flag >= FLAG_PROMOTION_KNIGHT; // Covers plain promotions and capture-promotions alike
+		void SquareToAlphabet(char data[2]) {
+
+		}
+
+		char *ExportFEN() {
+			return nullptr;
+		}
+
+		void ImportFEN(const char* FEN_STR) {
+
 		}
 	};
 
@@ -898,9 +913,9 @@ namespace App {
 		return (7 - row) * 8 + col + 1;
 	}
 
-	// Returns which promotion choice (0=Queen, 1=Rook, 2=Bishop, 3=Knight) the mouse is over, or
-	// -1 if the click didn't land on any choice cell
 	inline int GetPromotionChoiceFromMouse(float x, float y, float windowW, float windowH) {
+		// Returns which promotion choice (0=Queen, 1=Rook, 2=Bishop, 3=Knight) the mouse is over, or
+		// -1 if the click didn't land on any choice cell
 		float panelWidth = PROMO_CHOICE_COUNT * PROMO_CELL_SIZE(windowW, windowH) + (PROMO_CHOICE_COUNT - 1) * PROMO_CELL_GAP(windowW, windowH) + PROMO_PANEL_PADDING(windowW, windowH) * 2.0f;
 		float panelHeight = PROMO_CELL_SIZE(windowW, windowH) + PROMO_PANEL_PADDING(windowW, windowH) * 2.0f;
 
@@ -994,6 +1009,61 @@ namespace App {
 		loadPiece(ChessEngine::BLACK | ChessEngine::ROOK, "bR.svg");
 		loadPiece(ChessEngine::BLACK | ChessEngine::QUEEN, "bQ.svg");
 		loadPiece(ChessEngine::BLACK | ChessEngine::KING, "bK.svg");
+	}
+
+	inline void CompletePromotion(App::AppState *appState, uint8_t chosenPieceType) {
+		// Called once the user picks a piece from the promotion overlay;
+		if (appState->chessBoard.MovePiece(appState->promotionFromSquare, appState->promotionToSquare, chosenPieceType)) {
+			appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
+
+			uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
+
+			if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
+				SDL_Log("Game Over: Checkmate!");
+			} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
+				SDL_Log("Game Over: Stalemate!");
+			}
+		}
+
+		// Clear promotion state
+		appState->promotionFromSquare = 0;
+		appState->promotionToSquare = 0;
+		appState->selectedSquare = 0;
+	}
+
+	inline void CancelPendingPromotion(App::AppState *appState) {
+		// Clear promotion state
+		appState->promotionFromSquare = 0;
+		appState->promotionToSquare = 0;
+		appState->selectedSquare = 0;
+	}
+
+	inline void MovePieces(App::AppState *appState, int sq) {
+		int from = appState->selectedSquare;
+
+		if (appState->chessBoard.IsPromotionMove(from, sq)) {
+			appState->promotionFromSquare = from;
+			appState->promotionToSquare = sq;
+			appState->selectedSquare = 0;
+			return;
+		}
+
+		if (appState->chessBoard.MovePiece(from, sq)) {
+			// TODO: Move is valid so save to a global data set describing state of the game
+			appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
+
+			// Evaluate game over conditions for the player whose turn it now is
+			uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
+
+			if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
+				// TODO: Update game state to freeze board / show victory UI
+				SDL_Log("Game Over: Checkmate!");
+			} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
+				// TODO: Update game state to freeze board / show draw UI
+				SDL_Log("Game Over: Stalemate!");
+			}
+		}
+		appState->selectedSquare = 0;
 	}
 }
 
@@ -1315,7 +1385,9 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 	);
 
 	appState->rendererData.fonts = static_cast<TTF_Font**>(SDL_malloc(sizeof(TTF_Font*) * FONT_SIZE));
-	for (int i = 0; i < FONT_SIZE; ++i) appState->rendererData.fonts[i] = nullptr;
+	for (int i = 0; i < FONT_SIZE; i++) {
+		appState->rendererData.fonts[i] = nullptr;
+	}
 
 	std::string fontPath = (Assets() / "fonts" / "JetBrainsMonoNerdFont-Regular.ttf").string();
 	appState->rendererData.fonts[FONT_ID_24_PX] = TTF_OpenFont(fontPath.c_str(), 24);
@@ -1329,60 +1401,6 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 	SDL_SetRenderVSync(appState->rendererData.renderer, appState->Options.vsync);
 	SDL_SetDefaultTextureScaleMode(appState->rendererData.renderer, SDL_SCALEMODE_LINEAR);
 	return SDL_APP_CONTINUE;
-}
-
-inline void MovePieces(App::AppState *appState, int sq) {
-	int from = appState->selectedSquare;
-
-	if (appState->chessBoard.IsPromotionMove(from, sq)) {
-		appState->promotionFromSquare = from;
-		appState->promotionToSquare = sq;
-		appState->selectedSquare = 0;
-		return;
-	}
-
-	if (appState->chessBoard.MovePiece(from, sq)) {
-		// TODO: Move is valid so save to a global data set describing state of the game
-		appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
-
-		// Evaluate game over conditions for the player whose turn it now is
-		uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
-
-		if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
-			// TODO: Update game state to freeze board / show victory UI
-			SDL_Log("Game Over: Checkmate!");
-		} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
-			// TODO: Update game state to freeze board / show draw UI
-			SDL_Log("Game Over: Stalemate!");
-		}
-	}
-	appState->selectedSquare = 0;
-}
-
-// Called once the user picks a piece from the promotion overlay; actually commits the move.
-inline void CompletePromotion(App::AppState *appState, uint8_t chosenPieceType) {
-	if (appState->chessBoard.MovePiece(appState->promotionFromSquare, appState->promotionToSquare, chosenPieceType)) {
-		appState->chessBoard.whites_turn_to_move = !appState->chessBoard.whites_turn_to_move;
-
-		uint8_t nextPlayerColor = appState->chessBoard.whites_turn_to_move ? App::ChessEngine::WHITE : App::ChessEngine::BLACK;
-
-		if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
-			SDL_Log("Game Over: Checkmate!");
-		} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
-			SDL_Log("Game Over: Stalemate!");
-		}
-	}
-
-	// Clear promotion state
-	appState->promotionFromSquare = 0;
-	appState->promotionToSquare = 0;
-	appState->selectedSquare = 0;
-}
-
-inline void CancelPendingPromotion(App::AppState *appState) {
-	appState->promotionFromSquare = 0;
-	appState->promotionToSquare = 0;
-	appState->selectedSquare = 0;
 }
 
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {

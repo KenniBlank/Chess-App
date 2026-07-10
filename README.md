@@ -70,3 +70,24 @@ Flags:
 Solution:
 - use `new`
 - The solution I used: remove the need for constructor
+
+
+# FEN and PNG
+
+## FEN Notation:
+
+> Source: https://www.chess.com/terms/fen-chess#how-does-fen-work
+
+> You start from top left corner which in starting position is Black's Rook.
+
+The first field represents the placement of pieces. It starts describing the content of each square, beginning from the eighth rank and ending with the first. For each rank, squares begin from the first file and go to the eighth.
+
+Lowercase letters describe the black pieces. Just like in PGN, "p" stands for pawn, "r" for rook, "n" for knight, "b" for bishop, "q" for queen, and "k" for king. The same letters are used for the white pieces, but they appear in uppercase. Empty squares are denoted by numbers from one to eight, depending on how many empty squares are between two pieces.
+
+Example:
+```FEN
+rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w
+```
+Each line is /
+
+The 'w' after space describes whose turn it is to play
