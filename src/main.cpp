@@ -33,7 +33,7 @@
 
 #define METADATA_TYPE_STRING "APP/GAME"
 #define METADATA_NAME "Simple 2P Chess"
-#define METADATA_IDENTIFIER "PLACEHOLDER"
+#define METADATA_IDENTIFIER "com.PLACEHOLDER"
 #define METADATA_VERSION "0.1.0"
 #define TITLE "PLACEHOLDER"
 #define UNPACK_COLOR(rgba) rgba.r, rgba.g, rgba.b, rgba.a
@@ -62,6 +62,33 @@ inline const std::filesystem::path& Assets() {
 	// 	auto font = Assets() / "fonts" / "Roboto-Regular.ttf";
 	// 	auto icon = Assets() / "icons" / "appIcon.png";
 	static const std::filesystem::path path = std::filesystem::path(SDL_GetBasePath()) / "resources";
+	return path;
+}
+
+inline const std::filesystem::path& SavesDir() {
+	// The function returns path to where game data can be saved
+	//
+	// GEMINI Created this function, didn't know SDL had this kind of helper i.e SDL_GetPrefPath
+	// 	This makes my life easier: don't need to worry about where to save app data
+	static const std::filesystem::path path = [] {
+		std::filesystem::path p;
+		char* pref = SDL_GetPrefPath(METADATA_IDENTIFIER, METADATA_NAME);
+		if (pref) {
+			p = std::filesystem::path(pref) / "games";
+			SDL_free(pref);
+		} else {
+			p = std::filesystem::path("games");
+		}
+
+		std::error_code ec;
+		std::filesystem::create_directories(p, ec);
+
+		if (ec) {
+			SDL_Log("Error: %s\n", ec.message().c_str());
+		}
+		return p;
+	}();
+
 	return path;
 }
 
@@ -643,13 +670,6 @@ namespace App {
 			}
 
 			// Handle promotion
-			// if (flag >= FLAG_PROMOTION_KNIGHT) {
-			// 	uint8_t color = GET_PIECE_COLOR(pieceDetails);
-			// 	if (flag == FLAG_PROMOTION_QUEEN || flag == FLAG_PROMPT_CAPT_QUEEN) pieceDetails = QUEEN | color;
-			// 	else if (flag == FLAG_PROMOTION_ROOK || flag == FLAG_PROMPT_CAPT_ROOK) pieceDetails = ROOK | color;
-			// 	else if (flag == FLAG_PROMOTION_BISHOP || flag == FLAG_PROMPT_CAPT_BISHOP) pieceDetails = BISHOP | color;
-			// 	else if (flag == FLAG_PROMOTION_KNIGHT || flag == FLAG_PROMPT_CAPT_KNIGHT) pieceDetails = KNIGHT | color;
-			// }
 			if (flag >= FLAG_PROMOTION_KNIGHT) {
 				uint8_t color = GET_PIECE_COLOR(pieceDetails);
 				// Apply the selected promotion type:
