@@ -15,7 +15,8 @@
 // - [x] Pawn Promotion options
 // - [ ] Halfmove/ Fullmove i.e 50 move rule: If no capture/ pawn advance in that many moves (50 each), draw
 // - [ ] Game History and Export/Import
-// 	- [ ] FEN, PGN
+// 	- [x] FEN
+// 	- [ ] PGN
 // 	- [ ] Game Stack so that prev moves can be visualized
 // 	- [ ] Import/Export the game
 // - [ ] UI touch up: animations
@@ -26,9 +27,12 @@
 #include <SDL3_ttf/SDL_ttf.h>
 #include <SDL3_image/SDL_image.h>
 
-#include <filesystem>
-#include <cstdint>
 #include <cmath>
+#include <cstdint>
+
+#include <filesystem>
+#include <string>
+
 #define CLAY_IMPLEMENTATION
 #include "clay.h"
 #include "clay_renderer_SDL3.c"
@@ -43,7 +47,7 @@
 
 enum {
 	FONT_ID_24_PX,
-	FONT_SIZE
+	TOTAL_FONTS_LOADED
 };
 
 static const struct {
@@ -70,7 +74,7 @@ inline const std::filesystem::path& Assets() {
 inline const std::filesystem::path& SavesDir() {
 	// The function returns path to where game data can be saved
 	//
-	// GEMINI Created this function, didn't know SDL had this kind of helper i.e SDL_GetPrefPath
+	// GEMINI Created this function(Pseudo Created, I rewrote it to be better), didn't know SDL had this kind of helper i.e SDL_GetPrefPath
 	// 	This makes my life easier: don't need to worry about where to save app data
 	static const std::filesystem::path path = [] {
 		std::filesystem::path p;
@@ -94,12 +98,12 @@ inline const std::filesystem::path& SavesDir() {
 	return path;
 }
 
-#define BOARD_SIZE_PERCENT 0.9f // Window W/H * this
+#define BOARD_SIZE_PERCENT 0.85f // Window W/H * this
 #define BOARD_OUTER_PADDING(windowH, windowW) static_cast<uint8_t>(fmin(windowH, windowW) * 0.01f)
 #define PIECE_SIZE_PERCENT 0.85f // This is in regards to how big the square containing the piece is
 
 #define PROMO_CELL_SIZE(windowW, windowH) static_cast<float>(fmin(windowH, windowW) * BOARD_SIZE_PERCENT / 8.0f)
-#define PROMO_CELL_GAP(windowW, windowH) BOARD_OUTER_PADDING(windowH, windowW)
+#define PROMO_CELL_GAP(windowW, windowH) (BOARD_OUTER_PADDING(windowH, windowW) * 2)
 #define PROMO_PANEL_PADDING(windowW, windowH) BOARD_OUTER_PADDING(windowH, windowW)
 #define PROMO_CHOICE_COUNT 4
 
@@ -530,6 +534,9 @@ namespace App {
 		bool blackCanCastleQueenSide;
 		int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
 
+		int fullMoveCount;
+		int halfMoveCount;
+
 		bool isInCheck(uint8_t color) {
 			int kingSquare = 0;
 			for (int i = 1; i <= 64; i++) {
@@ -571,15 +578,6 @@ namespace App {
 
 			WHITE = 0b1000,
 			BLACK = 0b0000,
-		};
-
-		enum: uint8_t {
-			VALUE_KING = 0,
-			VALUE_QUEEN = 7,
-			VALUE_KNIGHT = 3,
-			VALUE_BISHOP = 3,
-			VALUE_ROOK = 5,
-			VALUE_PAWN = 1
 		};
 
 		uint8_t PieceDetails(uint8_t square) {
@@ -706,30 +704,36 @@ namespace App {
 		}
 
 		void SetBoardClassical(void) {
-			// Set all bits to 0:
-			for (int i = 0; i < 4; ++i) boardData[i] = 0;
+			ImportFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+			return;
+			// Previous Version:
+			// // Set all bits to 0:
+			// for (int i = 0; i < 4; ++i) boardData[i] = 0;
 
-			for (int i = 9; i <= 16; i++) setPiece(i, PAWN | WHITE);
-			setPiece(1, ROOK | WHITE);
-			setPiece(2, KNIGHT | WHITE);
-			setPiece(3, BISHOP | WHITE);
-			setPiece(4, QUEEN | WHITE);
-			setPiece(5, KING | WHITE);
-			setPiece(6, BISHOP | WHITE);
-			setPiece(7, KNIGHT | WHITE);
-			setPiece(8, ROOK | WHITE);
+			// for (int i = 9; i <= 16; i++) setPiece(i, PAWN | WHITE);
+			// setPiece(1, ROOK | WHITE);
+			// setPiece(2, KNIGHT | WHITE);
+			// setPiece(3, BISHOP | WHITE);
+			// setPiece(4, QUEEN | WHITE);
+			// setPiece(5, KING | WHITE);
+			// setPiece(6, BISHOP | WHITE);
+			// setPiece(7, KNIGHT | WHITE);
+			// setPiece(8, ROOK | WHITE);
 
-			for (int i = 49; i <= 56; i++) setPiece(i, PAWN);
-			setPiece(57, ROOK | BLACK);
-			setPiece(58, KNIGHT | BLACK);
-			setPiece(59, BISHOP | BLACK);
-			setPiece(60, QUEEN | BLACK);
-			setPiece(61, KING | BLACK);
-			setPiece(62, BISHOP | BLACK);
-			setPiece(63, KNIGHT | BLACK);
-			setPiece(64, ROOK | BLACK);
+			// for (int i = 49; i <= 56; i++) setPiece(i, PAWN);
+			// setPiece(57, ROOK | BLACK);
+			// setPiece(58, KNIGHT | BLACK);
+			// setPiece(59, BISHOP | BLACK);
+			// setPiece(60, QUEEN | BLACK);
+			// setPiece(61, KING | BLACK);
+			// setPiece(62, BISHOP | BLACK);
+			// setPiece(63, KNIGHT | BLACK);
+			// setPiece(64, ROOK | BLACK);
 
-			whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
+			// whites_turn_to_move = whiteCanCastleKingSide = whiteCanCastleQueenSide = blackCanCastleKingSide = blackCanCastleQueenSide = true;
+
+			// fullMoveCount = 1; // i.e this is first full move
+			// halfMoveCount = 0; // i.e first move of game hasn't been played
 		}
 
 		bool IsPromotionMove(int from, int to) {
@@ -835,16 +839,234 @@ namespace App {
 			return legalMoves;
 		}
 
-		void SquareToAlphabet(char data[2]) {
+		void SquareToAlphabet(uint8_t square, char data[3]) {
+			if (square < 1 || square > 64) {
+				data[0] = '\0';
+				data[1] = '\0';
+				return;
+			}
 
+			int file = (square - 1) % 8; // 0-7
+			int rank = (square - 1) / 8; // 0-7
+
+			data[0] = 'a' + file;
+			data[1] = '1' + rank;
+			data[2] = '\0';
 		}
 
-		char *ExportFEN() {
-			return nullptr;
+		bool ImportFEN(const std::string &FEN) {
+			// Returns true if valid FEN else false
+			//
+			// Starting Position (Classical):
+			// rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+			// |-----------------------------------------------| | | | | |
+			//                 pieces                           side castle ep hm fm
+			//
+			// String Stores:
+			// 1. Piece placement all, each / separated is an rank
+			// 2. Whose turn to play ('w' or 'b')
+			// 3. Castling rights ("KQkq", any subset, or "-" if none)
+			// 4. En passant target square (e.g. "e3") or "-" if none
+			// 5. Halfmove clock (for the 50-move rule)
+			// 6. Fullmove number (starts at 1 and increments after Black moves)
+
+			SDL_memset(boardData, 0, sizeof(boardData));
+			whiteCanCastleKingSide = false;
+			whiteCanCastleQueenSide = false;
+			blackCanCastleKingSide = false;
+			blackCanCastleQueenSide = false;
+
+			enPasantSquare = -1;
+
+			halfMoveCount = 0;
+			fullMoveCount = 1;
+
+			std::stringstream ss(FEN);
+			std::string placement, castling, ep;
+			char active;
+
+			// 5 and 6.
+			if (!(ss >> placement >> active >> castling >> ep >> halfMoveCount >> fullMoveCount)) {
+				return false;
+			}
+
+			// 1.
+			int rank = 8;
+			int file = 1;
+			for (auto c: placement) {
+				if (c == '/') {
+					if (file != 9) return false;
+
+					rank--;
+					file = 1;
+					continue;
+				}
+
+				if (c >= '1' && c <= '8') {
+					file += c - '0';
+					if (file > 9) return false;
+					continue;
+				}
+
+				uint8_t piece = EMPTY;
+				switch (c) {
+					case 'P': piece = PAWN | WHITE; break;
+					case 'p': piece = PAWN | BLACK; break;
+
+					case 'N': piece = KNIGHT | WHITE; break;
+					case 'n': piece = KNIGHT | BLACK; break;
+
+					case 'B': piece = BISHOP | WHITE; break;
+					case 'b': piece = BISHOP | BLACK; break;
+
+					case 'R': piece = ROOK | WHITE; break;
+					case 'r': piece = ROOK | BLACK; break;
+
+					case 'Q': piece = QUEEN | WHITE;  break;
+					case 'q': piece = QUEEN | BLACK;  break;
+
+					case 'K': piece = KING | WHITE;   break;
+					case 'k': piece = KING | BLACK;   break;
+
+					default: return false;
+				}
+
+				int square = (rank - 1) * 8 + file;
+				setPiece(square, piece);
+				file++;
+			}
+
+			// 2.
+			if (active == 'w' || active == 'W') {
+				whites_turn_to_move = true;
+			} else if (active == 'b' || active == 'B') {
+				whites_turn_to_move = false;
+			} else {
+				return false;
+			}
+
+			// 3.
+			if (castling != "-") {
+				for (auto c: castling) {
+					switch (c) {
+						case 'K': whiteCanCastleKingSide = true; break;
+						case 'Q': whiteCanCastleQueenSide = true; break;
+						case 'k': blackCanCastleKingSide = true; break;
+						case 'q': blackCanCastleQueenSide = true; break;
+						default: return false;
+					}
+				}
+			}
+
+			// 4.
+			if (ep != "-") {
+				if (ep.size() != 2) {
+					return false;
+				}
+
+				char fileChar = ep[0];
+				char rankChar = ep[1];
+
+				if (fileChar < 'a' || fileChar > 'h')
+					return false;
+
+				if (rankChar < '1' || rankChar > '8')
+					return false;
+
+				int file = fileChar - 'a';
+				int rank = rankChar - '1';
+
+				enPasantSquare = rank * 8 + file;
+			}
+
+			return true;
 		}
 
-		void ImportFEN(const char* FEN_STR) {
+		std::string ExportFEN(void) {
+			std::stringstream fen;
 
+			// 1.
+			for (int rank = 8; rank >= 1; rank--) {
+				int empty = 0;
+
+				for (int file = 1; file <= 8; file++) {
+					int square = (rank - 1) * 8 + file;
+					uint8_t piece = PieceDetails(square);
+
+					if (piece == EMPTY) {
+						empty++;
+						continue;
+					}
+
+					if (empty) {
+						fen << empty;
+						empty = 0;
+					}
+
+					bool white = (piece & WHITE);
+					switch (piece & 0b0111) {
+						case PAWN:   fen << (white ? 'P' : 'p'); break;
+						case KNIGHT: fen << (white ? 'N' : 'n'); break;
+						case BISHOP: fen << (white ? 'B' : 'b'); break;
+						case ROOK:   fen << (white ? 'R' : 'r'); break;
+						case QUEEN:  fen << (white ? 'Q' : 'q'); break;
+						case KING:   fen << (white ? 'K' : 'k'); break;
+						default: return "";
+					}
+				}
+
+				if (empty) fen << empty;
+
+				if (rank != 1) fen << '/';
+			}
+
+			// 2.
+			fen << ' ';
+			fen << (whites_turn_to_move ? 'w' : 'b');
+
+
+			// 3.
+			fen << ' ';
+			bool anyCastle = false;
+			if (whiteCanCastleKingSide) {
+				fen << 'K';
+				anyCastle = true;
+			}
+			if (whiteCanCastleQueenSide) {
+				fen << 'Q';
+				anyCastle = true;
+			}
+
+			if (blackCanCastleKingSide) {
+				fen << 'k';
+				anyCastle = true;
+			}
+
+			if (blackCanCastleQueenSide) {
+				fen << 'q';
+				anyCastle = true;
+			}
+			if (!anyCastle) fen << '-';
+
+
+			// 4.
+			fen << ' ';
+			if (enPasantSquare == -1) {
+				fen << '-';
+			} else {
+				char square[3];
+				SquareToAlphabet(enPasantSquare, square);
+				fen << square;
+			}
+
+
+			// 5, 6.
+			fen << ' ';
+			fen << halfMoveCount;
+			fen << ' ';
+			fen << fullMoveCount;
+
+			return fen.str();
 		}
 	};
 
@@ -933,7 +1155,7 @@ namespace App {
 		return -1;
 	}
 
-	void LoadChessPieces(AppState* appState) {
+	inline void LoadChessPieces(AppState* appState, std::string location = "cburnett") {
 		// THIS FUNCTION WAS CREATED WITH THE HELP OF AI
 		// I just didn't know how so this is something I copy pasted from gemini. If any errors occur in this code and I can't debug, it's from here
 
@@ -969,7 +1191,7 @@ namespace App {
 
 		// Lambda Function:
 		auto loadPiece = [&](uint8_t type, const char* filename) {
-			std::string fullPath = (Assets() / "cburnett" / filename).string();
+			std::string fullPath = (Assets() / location / filename).string();
 
 			SDL_IOStream* stream = SDL_IOFromFile(fullPath.c_str(), "rb");
 			if (!stream) {
@@ -1356,6 +1578,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 	*appstate = appState;
 
 	appState->chessBoard.SetBoardClassical();
+	// appState->chessBoard.ImportFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		return SDL_APP_FAILURE;
@@ -1384,16 +1607,19 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 		Clay_ErrorHandler { Clay::HandleClayErrors, NULL }
 	);
 
-	appState->rendererData.fonts = static_cast<TTF_Font**>(SDL_malloc(sizeof(TTF_Font*) * FONT_SIZE));
-	for (int i = 0; i < FONT_SIZE; i++) {
+	appState->rendererData.fonts = static_cast<TTF_Font**>(SDL_malloc(sizeof(TTF_Font*) * TOTAL_FONTS_LOADED));
+	for (int i = 0; i < TOTAL_FONTS_LOADED; i++) {
 		appState->rendererData.fonts[i] = nullptr;
 	}
 
 	std::string fontPath = (Assets() / "fonts" / "JetBrainsMonoNerdFont-Regular.ttf").string();
-	appState->rendererData.fonts[FONT_ID_24_PX] = TTF_OpenFont(fontPath.c_str(), 24);
-	if (!appState->rendererData.fonts[FONT_ID_24_PX]) {
-		SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Font loading failed! Path checked: %s. Error: %s", fontPath.c_str(), SDL_GetError());
-		return SDL_APP_FAILURE;
+	appState->rendererData.fonts[FONT_ID_24_PX] = TTF_OpenFont(fontPath.c_str(), 24 * 3);
+
+	for (int i = 0; i < TOTAL_FONTS_LOADED; i++) {
+		if (!appState->rendererData.fonts[i]) {
+			SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Font loading failed! Path checked: %s. Error: %s", fontPath.c_str(), SDL_GetError());
+			return SDL_APP_FAILURE;
+		}
 	}
 
 	Clay_SetMeasureTextFunction(Clay::SDL_MeasureText, appState->rendererData.fonts);
@@ -1416,6 +1642,11 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 			switch (sym) {
 				case SDLK_ESCAPE: {
 					return SDL_APP_SUCCESS;
+				}
+
+				case SDLK_S: {
+					SDL_Log("FEN Current State: %s\n", appState->chessBoard.ExportFEN().c_str());
+					SDL_SetClipboardText(appState->chessBoard.ExportFEN().c_str());
 				}
 			}
 			break;
