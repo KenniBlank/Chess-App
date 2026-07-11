@@ -26,9 +26,9 @@ deps = [
 ]
 
 sources = files(
-	'src/ChessEnginePrivate_GenerateMoves.cpp',
-	'src/ChessEnginePrivate_Other.cpp',
-	'src/ChessEnginePublic.cpp',
+	'src/ChessEngine/private/GenerateMoves.cpp',
+	'src/ChessEngine/private/Other.cpp',
+	'src/ChessEngine/Public.cpp',
 	'src/main.cpp' # 'src/clay_renderer_SDL3.c' is included in this itself
 )
 
