@@ -1,6 +1,6 @@
 CompileFlags:
         Add:
-                - "--include-directory=/home/Blank/Programming/From-Scratch/Pomofocus Timer/include"
+                - "--include-directory=/home/Blank/Inbox/Chess/include"
                 - -std=c++20
                 # - -Wno-c++11-narrowing
                 # - -Wno-missing-field-initializers

@@ -108,11 +108,11 @@ inline const std::filesystem::path& SavesDir() {
 #define PROMO_CHOICE_COUNT 4
 
 namespace App {
+	#define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
+	#define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
+
 	class ChessEngine {
 		private:
-		#define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
-		#define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
-
 		enum MoveFlags : uint16_t {
 			FLAG_QUIET		= 0x0000,
 			FLAG_DOUBLE_PAWN_PUSH	= 0x1000,
@@ -532,36 +532,11 @@ namespace App {
 		bool whiteCanCastleQueenSide;
 		bool blackCanCastleKingSide;
 		bool blackCanCastleQueenSide;
+
 		int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
 
 		int fullMoveCount;
 		int halfMoveCount;
-
-		bool isInCheck(uint8_t color) {
-			int kingSquare = 0;
-			for (int i = 1; i <= 64; i++) {
-				uint8_t p = PieceDetails(i);
-				if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == color) {
-					kingSquare = i;
-					break;
-				}
-			}
-
-			if (kingSquare == 0) {
-				return false;
-			}
-
-			uint8_t enemyColor = (color == WHITE) ? BLACK : WHITE;
-			return isKingAttached(kingSquare, enemyColor);
-		}
-
-		bool isCheckmate(uint8_t color) {
-			return isInCheck(color) && !hasLegalMoves(color);
-		}
-
-		bool isStalemate(uint8_t color) {
-			return !isInCheck(color) && !hasLegalMoves(color);
-		}
 
 		enum: uint8_t {
 			// 4 bits used:
@@ -731,6 +706,32 @@ namespace App {
 		void SetBoard(const std::string FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") {
 			SetFEN(FEN);
 			return;
+		}
+
+		bool isInCheck(uint8_t color) {
+			int kingSquare = 0;
+			for (int i = 1; i <= 64; i++) {
+				uint8_t p = PieceDetails(i);
+				if (GET_PIECE_TYPE(p) == KING && GET_PIECE_COLOR(p) == color) {
+					kingSquare = i;
+					break;
+				}
+			}
+
+			if (kingSquare == 0) {
+				return false;
+			}
+
+			uint8_t enemyColor = (color == WHITE) ? BLACK : WHITE;
+			return isKingAttached(kingSquare, enemyColor);
+		}
+
+		bool isCheckmate(uint8_t color) {
+			return isInCheck(color) && !hasLegalMoves(color);
+		}
+
+		bool isStalemate(uint8_t color) {
+			return !isInCheck(color) && !hasLegalMoves(color);
 		}
 
 		bool IsPromotionMove(int from, int to) {

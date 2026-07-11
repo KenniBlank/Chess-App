@@ -26,8 +26,7 @@ deps = [
 ]
 
 sources = files(
-	'src/cJSON.c',
-	'src/main.cpp', # 'src/clay_renderer_SDL3.c' is included in this itself
+	'src/main.cpp' # 'src/clay_renderer_SDL3.c' is included in this itself
 )
 
 add_project_arguments(
