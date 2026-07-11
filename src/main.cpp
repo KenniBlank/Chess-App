@@ -730,6 +730,81 @@ namespace App {
 			data[2] = '\0';
 		}
 
+		bool hasInsufficientMaterial() {
+			int whiteBishopCount = 0;
+			int whiteKnightCount = 0;
+			int blackBishopCount = 0;
+			int blackKnightCount = 0;
+			int lightSquareBishops = 0;
+			int darkSquareBishops = 0;
+			bool hasKnight = false;
+
+			for (uint8_t i = 1; i <= 64; i++) {
+				uint8_t pieceDetails = PieceDetails(i);
+				switch (GET_PIECE_TYPE(pieceDetails)) {
+					// If there are any pawns, rooks, or queens, checkmate is always possible
+					case PAWN: return false;
+					case ROOK: return false;
+					case QUEEN: return false;
+					case BISHOP: {
+						if (GET_PIECE_COLOR(pieceDetails) == WHITE) {
+							whiteBishopCount++;
+						} else {
+							blackBishopCount++;
+						}
+
+						uint8_t sq = i - 1;
+						uint8_t row = sq / 8;
+						uint8_t col = sq % 8;
+						if ((row + col) % 2 == 0) {
+							darkSquareBishops++;
+						} else {
+							lightSquareBishops++;
+						}
+						break;
+					}
+					case KNIGHT: {
+						hasKnight = true;
+						if (GET_PIECE_COLOR(pieceDetails) == WHITE) {
+							whiteKnightCount++;
+						} else {
+							blackKnightCount++;
+						}
+						break;
+					}
+					default: break;
+				}
+			}
+
+			int whiteMinors = whiteBishopCount + whiteKnightCount;
+			int blackMinors = blackBishopCount + blackKnightCount;
+			int totalMinors = whiteMinors + blackMinors;
+			int totalBishops = whiteBishopCount + blackBishopCount;
+
+			// 1. King vs King
+			if (totalMinors == 0) {
+				return true;
+			}
+			// 2.	King + Bishop vs King
+			// 	OR King + Knight vs King (1 minor piece total)
+			if (totalMinors == 1) {
+				return true;
+			}
+
+			// 3. Only bishops remain (no knights), and every bishop on the board
+			//    sits on the same colored square (e.g. K+B vs K+B, same-color bishops,
+			//    or even K+B+B vs K+B if all same color) — mate can never be forced
+			if (!hasKnight && totalBishops == totalMinors && (lightSquareBishops == 0 || darkSquareBishops == 0)) {
+				return true;
+			}
+
+			// 4. King + Knight vs King + Knight
+			if (totalMinors == 2 && whiteKnightCount == 1 && blackKnightCount == 1) {
+				return true;
+			}
+
+			return false;
+		}
 		public:
 
 		bool whites_turn_to_move;
@@ -873,8 +948,21 @@ namespace App {
 			return isInCheck(color) && !hasLegalMoves(color);
 		}
 
-		inline bool isStalemate(uint8_t color) {
-			return !isInCheck(color) && !hasLegalMoves(color);
+		inline bool isDraw() {
+			// 50 move rule:
+			if (fullMoveCount >= 50) {
+				return true;
+			}
+
+			// TODO: Threefold repetitions
+
+			// Insufficient material
+			if (hasInsufficientMaterial()) {
+				return true;
+			}
+
+			// Stalement:
+			return (!isInCheck(WHITE) && !hasLegalMoves(WHITE)) || (!isInCheck(BLACK) && !hasLegalMoves(BLACK));
 		}
 
 		inline bool IsPromotionMove(int from, int to) {
@@ -1238,8 +1326,8 @@ namespace App {
 
 			if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
 				SDL_Log("Game Over: Checkmate!");
-			} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
-				SDL_Log("Game Over: Stalemate!");
+			} else if (appState->chessBoard.isDraw()) {
+				SDL_Log("Game Over: Draw!");
 			}
 		}
 
@@ -1274,9 +1362,9 @@ namespace App {
 			if (appState->chessBoard.isCheckmate(nextPlayerColor)) {
 				// TODO: Update game state to freeze board / show victory UI
 				SDL_Log("Game Over: Checkmate!");
-			} else if (appState->chessBoard.isStalemate(nextPlayerColor)) {
+			} else if (appState->chessBoard.isDraw()) {
 				// TODO: Update game state to freeze board / show draw UI
-				SDL_Log("Game Over: Stalemate!");
+				SDL_Log("Game Over: Draw!");
 			}
 		}
 		appState->selectedSquare = 0;
@@ -1296,7 +1384,7 @@ namespace Clay {
 		return Clay_Dimensions{ (float)width, (float)height };
 	}
 
-	void __ChessBoard__(App::AppState &appState) {
+	void __ChessBoard_And_Piece__(App::AppState &appState) {
 		constexpr Clay_Color COLOR_CHESS_BOARD_BG = {100, 100, 100, 255};
 		constexpr Clay_Color COLOR_BLACK = {181, 136, 99, 255};
 		constexpr Clay_Color COLOR_WHITE = {240, 217, 181, 255};
@@ -1355,7 +1443,7 @@ namespace Clay {
 								} else if (GET_PIECE_TYPE(piece) == App::ChessEngine::KING) {
 									squareColor = COLOR_IN_CHECK;
 								}
-							} else if (appState.chessBoard.isStalemate(GET_PIECE_COLOR(piece))) {
+							} else if (appState.chessBoard.isDraw()) {
 								squareColor = COLOR_VALID_CAPTURE;
 							} else if (isValidMove) {
 								squareColor = COLOR_VALID_CAPTURE;
@@ -1494,7 +1582,7 @@ namespace Clay {
 				}
 			}
 		}) {
-			__ChessBoard__(appState);
+			__ChessBoard_And_Piece__(appState);
 
 			// Render dragged piece inside the main container and explicitly attach it to the parent
 			if (appState.isDragging && appState.selectedSquare != 0) {
@@ -1572,6 +1660,10 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 	*appstate = appState;
 
 	appState->chessBoard.SetBoard();
+	// DRAW:
+	// appState->chessBoard.SetBoard("8/5k2/8/3K4/8/8/8/8 w - - 0 1");
+	// Stalement:
+	// appState->chessBoard.SetBoard("7k/5Q2/8/8/8/8/8/4K3 b - - 0 1");
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		return SDL_APP_FAILURE;
 	}
