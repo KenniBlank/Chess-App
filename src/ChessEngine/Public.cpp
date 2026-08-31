@@ -23,6 +23,11 @@ uint8_t ChessEngine::PieceDetails(uint8_t square) {
 }
 
 bool ChessEngine::MovePiece(int from, int to, uint8_t promotionType) {
+	// If viewing previous moves, don't allow moves:
+	// if (this->historyIndex != this->moveHistory.size() - 1) {
+	// 	return false;
+	// }
+
 	uint16_t packedMove = moveDetails(from, to);
 	if (packedMove == FLAG_INVALID) {
 		return false;
@@ -330,4 +335,10 @@ std::string ChessEngine::GetFEN(void) {
 	fen << fullMoveCount;
 
 	return fen.str();
+}
+
+void ChessEngine::AddMoveToHistory(void) {
+	std::string FEN = GetFEN();
+	this->moveHistory.push_back(FEN);
+	this->historyIndex = this->moveHistory.size() - 1;
 }

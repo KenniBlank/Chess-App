@@ -3,20 +3,21 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
 #define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
 
 class ChessEngine {
 	private:
-		uint64_t boardData[4]; // 1 nibble for each square
+		uint64_t boardData[4];			// 1 nibble for each square
 
 		bool whiteCanCastleKingSide;
 		bool whiteCanCastleQueenSide;
 		bool blackCanCastleKingSide;
 		bool blackCanCastleQueenSide;
 
-		int enPasantSquare; // if e2 to e4, this will be e3 set i.e the square that was jumped over
+		int enPasantSquare;			// if e2 to e4, this will be e3 set i.e the square that was jumped over
 
 		int fullMoveCount;
 		int halfMoveCount;
@@ -42,7 +43,6 @@ class ChessEngine {
 
 			FLAG_INVALID		= 0xFFFF
 		};
-
 		void setPiece(int square, uint8_t piece_details);
 		uint16_t moveDetails(int from, int to);
 
@@ -61,7 +61,11 @@ class ChessEngine {
 		bool SetFEN(const std::string &FEN);
 
 	public:
+		// Ideally, I wouldn't want these public:
+		std::vector<std::string> moveHistory;
+
 		bool whites_turn_to_move;
+		int historyIndex = -1;
 
 		enum: uint8_t {
 			// 4 bits used:
@@ -92,6 +96,7 @@ class ChessEngine {
 		uint64_t getValidMoves(uint8_t square);
 
 		std::string GetFEN(void);
+		void AddMoveToHistory(void);
 };
 
 #endif

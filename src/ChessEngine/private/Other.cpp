@@ -310,6 +310,7 @@ bool ChessEngine::SetFEN(const std::string &FEN) {
 }
 
 void ChessEngine::SquareToAlphabet(uint8_t square, char data[3]) {
+	// Converts 1-64 index to "a1"-"h8"
 	if (square < 1 || square > 64) {
 		data[0] = '\0';
 		data[1] = '\0';

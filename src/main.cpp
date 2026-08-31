@@ -16,10 +16,13 @@
 // - [x] Halfmove/ Fullmove i.e 50 move rule: If no capture/ pawn advance in that many moves (50 each), draw
 // - [ ] Game History and Export/Import
 // 	- [x] FEN
-// 	- [ ] PGN
-// 	- [ ] Game Stack so that prev moves can be visualized
+// 	- [x] Game Stack so that prev moves can be visualized (Currently saving all FEN move string itself Good Enough)
+// 	- [ ] PGN: Prerequisite SAN
 // 	- [ ] Import/Export the game
-// - [ ] UI touch up: animations
+// - [ ] UI touch up
+// 	- [ ] animations
+// 	- [ ] captured pieces
+// 	- [ ] txt's showing win/loss
 // - [ ] Archive it, May upgrade to use minMax AI for 1P game or even stockfish
 
 #define SDL_MAIN_USE_CALLBACKS 1
@@ -42,10 +45,10 @@
 #define METADATA_TYPE_STRING "APP/GAME"
 #define METADATA_NAME "Simple 2P Chess"
 #define METADATA_IDENTIFIER "com.PLACEHOLDER"
-#define METADATA_VERSION "0.1.0"
-#define TITLE "PLACEHOLDER"
+#define METADATA_VERSION "0.8.1"
+#define TITLE "Chess Engine"
 #define UNPACK_COLOR(rgba) rgba.r, rgba.g, rgba.b, rgba.a
-#define FPS 24.0f
+#define FPS 60.0f
 
 enum {
 	FONT_ID_24_PX,
@@ -100,7 +103,7 @@ inline const std::filesystem::path& SavesDir() {
 	return path;
 }
 
-#define BOARD_SIZE_PERCENT 0.85f // Window W/H * this
+#define BOARD_SIZE_PERCENT 0.99f // Window W/H * this
 #define BOARD_OUTER_PADDING(windowH, windowW) static_cast<uint8_t>(fmin(windowH, windowW) * 0.01f)
 #define PIECE_SIZE_PERCENT 0.85f // This is in regards to how big the square containing the piece is
 
@@ -308,19 +311,41 @@ namespace App {
 		}
 
 		if (appState->chess.MovePiece(from, sq)) {
-			// TODO: Move is valid so save to a global data set describing state of the game
 			// Evaluate game over conditions for the player whose turn it now is
 			uint8_t nextPlayerColor = appState->chess.whites_turn_to_move ? ChessEngine::WHITE : ChessEngine::BLACK;
 
+			// TODO: Update game state to freeze board / show victory/draw UI
 			if (appState->chess.isCheckmate(nextPlayerColor)) {
-				// TODO: Update game state to freeze board / show victory UI
 				SDL_Log("Game Over: Checkmate!");
 			} else if (appState->chess.isDraw()) {
-				// TODO: Update game state to freeze board / show draw UI
 				SDL_Log("Game Over: Draw!");
 			}
+
+			// Since the move is valid, adding this to history of moves:
+			appState->chess.AddMoveToHistory();
 		}
 		appState->selectedSquare = 0;
+	}
+
+	void MoveHistory_StepBackward(AppState* appState) {
+		if (appState->chess.historyIndex > 0) {
+			appState->chess.historyIndex--;
+			appState->chess.SetBoard(appState->chess.moveHistory[appState->chess.historyIndex]);
+		} else if (appState->chess.historyIndex == 0) {
+			appState->chess.historyIndex = -1;
+			appState->chess.SetBoard();
+		}
+	}
+
+	void MoveHistory_StepForward(AppState* appState) {
+		if (appState->chess.historyIndex < appState->chess.moveHistory.size() - 1) {
+			appState->chess.historyIndex++;
+
+			appState->chess.SetBoard(appState->chess.moveHistory[appState->chess.historyIndex]);
+		} else {
+			appState->chess.historyIndex = appState->chess.moveHistory.size() - 1;
+			appState->chess.SetBoard(appState->chess.moveHistory[appState->chess.historyIndex]);
+		}
 	}
 }
 
@@ -684,6 +709,19 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 				case SDLK_S: {
 					SDL_Log("FEN Current State: %s\n", appState->chess.GetFEN().c_str());
 					SDL_SetClipboardText(appState->chess.GetFEN().c_str());
+					break;
+				}
+
+				case SDLK_DOWN:
+				case SDLK_LEFT: {
+					MoveHistory_StepBackward(appState);
+					break;
+				}
+
+				case SDLK_UP:
+				case SDLK_RIGHT: {
+					MoveHistory_StepForward(appState);
+					break;
 				}
 			}
 			break;
