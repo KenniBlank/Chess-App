@@ -1,5 +1,19 @@
 # Chess-App
+
 Just another chess application
+
+Chess Board:
+```md
+8  a8 b8 c8 d8 e8 f8 g8 h8
+7  a7 b7 c7 d7 e7 f7 g7 h7
+6  a6 b6 c6 d6 e6 f6 g6 h6
+5  a5 b5 c5 d5 e5 f5 g5 h5
+4  a4 b4 c4 d4 e4 f4 g4 h4
+3  a3 b3 c3 d3 e3 f3 g3 h3
+2  a2 b2 c2 d2 e2 f2 g2 h2
+1  a1 b1 c1 d1 e1 f1 g1 h1
+   a  b  c  d  e  f  g  h
+```
 
 # Evolution
 
@@ -91,3 +105,87 @@ rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w
 Each line is /
 
 The 'w' after space describes whose turn it is to play
+
+## SAN Notation
+
+Pawns are special, i.e you do not write P but rather just e4
+
+exd3 means pawn from e file captures on d3
+
+"x" means **capture**
+
+For pieces other than the pawn:
+| Pieces | Char |
+|--------|------|
+| King   | K    |
+| Queen  | Q    |
+| Rook   | R    |
+| Bishop | B    |
+| Knight | N    |
+
+Nf3 means knight moves to f3
+Bc4 means bishop moves to c4
+Qc3 means queen moves to c3
+
+Whenever a piece capture something, put `x` before the destination square
+
+Nxf3 means knight captures on f3
+
+If move puts opponent's king in **check**, add `+`
+Example:
+Qh5+ means queen moves to h5 and puts opponent's king in check
+
+**Checkmate**
+
+If move puts the king in checkmate, use `#`
+Example:
+Qxf7# means queen captures on f7 and puts the king in checkmate
+
+**Castling**
+- `O-O`   means king  side castling
+- `O-O-O` means queen side castling
+> These are capital `O's not zeros
+
+**Promotion**
+- `e8-Q` means pawn reaches e8 and promotes to a queen
+
+If promotion gives check: `e8-Q+`, or checkmate: `e8-Q#`
+
+Conflicting?
+-> Nd2 would be ambiguous if two knights can move to same square.
+
+So SAN tells us which knight is moving:
+- `Nbd2` means knight from the b-file goes to d2
+- `N1d2` means knight from the rank 1 goes to d2
+
+A game can be written as:
+`1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6`
+
+
+Example Overall:
+```
+e    x    d8    =Q    #
+│    │     │     │     │
+│    │     │     │     └── checkmate
+│    │     │     │
+│    │     │     └──────── promotes to queen
+│    │     └────────────── destination
+│    └──────────────────── capture
+└───────────────────────── pawn came from e-file
+```
+
+For Pieces (Except Pawn):
+Piece + Capture + Destination + Special Condition
+
+For Pawns
+File + Capture + Destination + Promotion/check
+
+For en-pasant:
+Suppose,
+White: pawn on e5
+Black: pawn on d7
+
+Black plays: d7 -> d5
+
+White pawn can go: e5->d6 with a capture
+`exd6`

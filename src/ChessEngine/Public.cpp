@@ -339,6 +339,12 @@ std::string ChessEngine::GetFEN(void) {
 
 void ChessEngine::AddMoveToHistory(void) {
 	std::string FEN = GetFEN();
+
+	// If we stepped back and made a new move, clear the undone "future" history
+	if (this->historyIndex + 1 < this->moveHistory.size()) {
+		this->moveHistory.erase(this->moveHistory.begin() + this->historyIndex + 1, this->moveHistory.end());
+	}
+
 	this->moveHistory.push_back(FEN);
 	this->historyIndex = this->moveHistory.size() - 1;
 }

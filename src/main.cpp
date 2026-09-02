@@ -255,6 +255,8 @@ namespace App {
 
 			if (!appState->pieceTextures[type]) {
 				SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to create texture for %s: %s", fullPath.c_str(), SDL_GetError());
+			} else {
+				SDL_SetTextureScaleMode(appState->pieceTextures[type], SDL_SCALEMODE_LINEAR);
 			}
 		};
 
@@ -331,19 +333,12 @@ namespace App {
 		if (appState->chess.historyIndex > 0) {
 			appState->chess.historyIndex--;
 			appState->chess.SetBoard(appState->chess.moveHistory[appState->chess.historyIndex]);
-		} else if (appState->chess.historyIndex == 0) {
-			appState->chess.historyIndex = -1;
-			appState->chess.SetBoard();
 		}
 	}
 
 	void MoveHistory_StepForward(AppState* appState) {
-		if (appState->chess.historyIndex < appState->chess.moveHistory.size() - 1) {
+		if ((appState->chess.historyIndex + 1) < appState->chess.moveHistory.size()) {
 			appState->chess.historyIndex++;
-
-			appState->chess.SetBoard(appState->chess.moveHistory[appState->chess.historyIndex]);
-		} else {
-			appState->chess.historyIndex = appState->chess.moveHistory.size() - 1;
 			appState->chess.SetBoard(appState->chess.moveHistory[appState->chess.historyIndex]);
 		}
 	}
@@ -456,7 +451,7 @@ namespace Clay {
 
 							// Render a subtle UI dot element for valid moves on empty squares
 							if (isValidMove && piece == ChessEngine::EMPTY) {
-								float dotSize = squareSize * 0.3f; // Make it a small centered circle
+								float dotSize = squareSize * 0.25f; // Make it a small centered circle
 								CLAY(CLAY_IDI("MoveDot", squareIndex), {
 									.layout = { .sizing = { .width = CLAY_SIZING_FIXED(dotSize), .height = CLAY_SIZING_FIXED(dotSize) } },
 									.backgroundColor = COLOR_VALID_DOT,
@@ -637,11 +632,12 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 	}
 	*appstate = appState;
 
-	appState->chess.SetBoard();
+	appState->chess.SetBoard("3k4/8/8/8/8/8/8/R2K3R w - - 0 1");
 	// DRAW:
 	// appState->chess.SetBoard("8/5k2/8/3K4/8/8/8/8 w - - 0 1");
 	// Stalement:
 	// appState->chess.SetBoard("7k/5Q2/8/8/8/8/8/4K3 b - - 0 1");
+	appState->chess.AddMoveToHistory();
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		return SDL_APP_FAILURE;
 	}

@@ -65,7 +65,7 @@ class ChessEngine {
 		std::vector<std::string> moveHistory;
 
 		bool whites_turn_to_move;
-		int historyIndex = -1;
+		size_t historyIndex = 0;
 
 		enum: uint8_t {
 			// 4 bits used:
