@@ -4,9 +4,12 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 #define GET_PIECE_TYPE(pieceDetails) (pieceDetails & 0b0111)
 #define GET_PIECE_COLOR(pieceDetails) (pieceDetails & 0b1000)
+
+class ChessEditorAccessor;
 
 class ChessEngine {
 	private:
@@ -97,6 +100,9 @@ class ChessEngine {
 
 		std::string GetFEN(void);
 		void AddMoveToHistory(void);
+
+		// Grant access exclusively to this class
+		friend class ChessEditorAccessor;
 };
 
 #endif

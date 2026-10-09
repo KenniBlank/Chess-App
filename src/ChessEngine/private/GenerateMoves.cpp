@@ -263,3 +263,59 @@ uint64_t ChessEngine::generateKingMoves(uint8_t square) {
 
 	return validMoves;
 }
+
+// Chess960: (Logic implemented but I have to modify engine for this to work properly, maybe later) TODO, the code however is solid!
+// 	// Lambda: Check if path is empty
+// 	auto isPathClear = [&](uint8_t kStart, uint8_t kDest, uint8_t rStart, uint8_t rDest) {
+// 		int minPath = std::min({(int)kStart, (int)kDest, (int)rStart, (int)rDest});
+// 		int maxPath = std::max({(int)kStart, (int)kDest, (int)rStart, (int)rDest});
+// 		for (int s = minPath; s <= maxPath; ++s) {
+// 			if (s != kStart && s != rStart && PieceDetails(s) != EMPTY) {
+// 				return false;
+// 			}
+// 		}
+// 		return true;
+// 	};
+
+// 	// Lambda: Find the castling rook dynamically
+// 	auto findRook = [&](bool isKingside) -> uint8_t {
+// 		uint8_t startSq = (pieceColor == WHITE) ? 1 : 57; // a1 or a8
+// 		uint8_t endSq = (pieceColor == WHITE) ? 8 : 64;   // h1 or h8
+// 		uint8_t targetRook = ROOK | pieceColor;
+
+// 		if (isKingside) {
+// 			for (uint8_t s = endSq; s >= startSq; s--) { // Scan right-to-left
+// 				if (PieceDetails(s) == targetRook) return s;
+// 			}
+// 		} else {
+// 			for (uint8_t s = startSq; s <= endSq; s++) { // Scan left-to-right
+// 				if (PieceDetails(s) == targetRook) return s;
+// 			}
+// 		}
+// 		return 0;
+// 	};
+
+// 	if (!isKingAttached(square, enemyColor)) {
+// 		if (pieceColor == WHITE) {
+// 			if (whiteCanCastleKingSide) {
+// 				uint8_t rSq = findRook(true);
+// 				if (rSq != 0 && isPathClear(square, 7, rSq, 6)) validMoves |= (1ULL << (rSq - 1));
+// 			}
+// 			if (whiteCanCastleQueenSide) {
+// 				uint8_t rSq = findRook(false);
+// 				if (rSq != 0 && isPathClear(square, 3, rSq, 4)) validMoves |= (1ULL << (rSq - 1));
+// 			}
+// 		} else {
+// 			if (blackCanCastleKingSide) {
+// 				uint8_t rSq = findRook(true);
+// 				if (rSq != 0 && isPathClear(square, 63, rSq, 62)) validMoves |= (1ULL << (rSq - 1));
+// 			}
+// 			if (blackCanCastleQueenSide) {
+// 				uint8_t rSq = findRook(false);
+// 				if (rSq != 0 && isPathClear(square, 59, rSq, 60)) validMoves |= (1ULL << (rSq - 1));
+// 			}
+// 		}
+// 	}
+
+// 	return validMoves;
+// }

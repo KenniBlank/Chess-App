@@ -23,10 +23,17 @@
 // 	- [ ] animations
 // 	- [ ] captured pieces
 // 	- [ ] txt's showing win/loss
+//
+// - [ ] Board Editor Mode
+// 	- [ ] `CTRL + E` makes it so that you can edit the chess board
+// 	- r = rook, n = knight, b = bishop, q = queen, k = king
+// 	- C = white|black toggle
+//
 // - [ ] Archive it, May upgrade to use minMax AI for 1P game or even stockfish
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include <SDL3_image/SDL_image.h>
 
@@ -49,6 +56,9 @@
 #define TITLE "Chess Engine"
 #define UNPACK_COLOR(rgba) rgba.r, rgba.g, rgba.b, rgba.a
 #define FPS 60.0f
+
+#define SCREEN_WIDTH 1000
+#define SCREEN_HEIGHT SCREEN_WIDTH
 
 enum {
 	FONT_ID_24_PX,
@@ -112,6 +122,24 @@ inline const std::filesystem::path& SavesDir() {
 #define PROMO_PANEL_PADDING(windowW, windowH) BOARD_OUTER_PADDING(windowH, windowW)
 #define PROMO_CHOICE_COUNT 4
 
+class ChessEditorAccessor {
+	public:
+		bool enabled = false;
+		uint8_t which_color_piece = ChessEngine::WHITE;
+		uint8_t which_piece = ChessEngine::PAWN;
+
+		static void set(ChessEngine *chess, int sq, int pieceCode) {
+			chess->setPiece(sq, pieceCode);
+		}
+
+		static void resetCastlingRights(ChessEngine *chess) {
+			chess->whiteCanCastleKingSide = true;
+			chess->whiteCanCastleQueenSide = true;
+			chess->blackCanCastleKingSide = true;
+			chess->blackCanCastleQueenSide = true;
+		}
+};
+
 namespace App {
 	struct AppState {
 		void* clayArenaMemory;
@@ -120,8 +148,8 @@ namespace App {
 		SDL_Window *window;
 
 		struct Options {
-			int windowWidth = 800;
-			int windowHeight = 800;
+			int windowWidth = SCREEN_WIDTH;
+			int windowHeight = SCREEN_HEIGHT;
 			bool flipBoardOnMoveSwitch = false;
 
 			#ifndef FPS
@@ -131,11 +159,14 @@ namespace App {
 			#endif
 		} Options;
 
+		ChessEditorAccessor Editor;
+
 		float mouseX = -1.0f;
 		float mouseY = -1.0f;
 		bool mouseLeftDown = false;
 
 		ChessEngine chess;
+		SDL_Cursor* pieceCursors[16]; // Cursor cache for editor mode
 		SDL_Texture* pieceTextures[16]; // Texture cache for pieces
 
 		// For moving pieces:
@@ -205,8 +236,8 @@ namespace App {
 		SDL_DisplayID displayID = SDL_GetPrimaryDisplay();
 
 		// Default fallback size if display query fails
-		int screenWidth = 800;
-		int screenHeight = 800;
+		int screenWidth = appState->Options.windowWidth;
+		int screenHeight = appState->Options.windowHeight;
 
 		// 2. Fetch the desktop display mode to get the maximum screen resolution
 		const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(displayID);
@@ -252,11 +283,30 @@ namespace App {
 
 			appState->pieceTextures[type] = SDL_CreateTextureFromSurface(appState->rendererData.renderer, surface);
 			SDL_DestroySurface(surface);
-
 			if (!appState->pieceTextures[type]) {
 				SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to create texture for %s: %s", fullPath.c_str(), SDL_GetError());
 			} else {
 				SDL_SetTextureScaleMode(appState->pieceTextures[type], SDL_SCALEMODE_LINEAR);
+			}
+
+			// Rasterize a strictly sized 32x32 Surface for the OS Hardware Cursor
+			SDL_IOStream* cursorStream = SDL_IOFromFile(fullPath.c_str(), "rb");
+			if (cursorStream) {
+				float boardSize = fmin(appState->Options.windowHeight, appState->Options.windowWidth) * BOARD_SIZE_PERCENT;
+				float squareSize = (boardSize - (BOARD_OUTER_PADDING(appState->Options.windowHeight, appState->Options.windowWidth) * 2.0f)) / 8.0f;
+
+				int cursorSize = squareSize;
+				SDL_Surface* cursorSurface = IMG_LoadSizedSVG_IO(cursorStream, cursorSize, cursorSize);
+				SDL_CloseIO(cursorStream);
+
+				if (cursorSurface) {
+					// Hotspot placed at exactly the center (16, 16)
+					appState->pieceCursors[type] = SDL_CreateColorCursor(cursorSurface, cursorSize / 2, cursorSize / 2);
+					SDL_DestroySurface(cursorSurface);
+					if (!appState->pieceCursors[type]) {
+						SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Failed to create cursor for %s: %s", fullPath.c_str(), SDL_GetError());
+					}
+				}
 			}
 		};
 
@@ -341,6 +391,13 @@ namespace App {
 			appState->chess.historyIndex++;
 			appState->chess.SetBoard(appState->chess.moveHistory[appState->chess.historyIndex]);
 		}
+	}
+
+	void SetCursor(AppState* appState) {
+		if (!appState->Editor.enabled) return;
+
+		uint8_t selectedPiece = appState->Editor.which_color_piece | appState->Editor.which_piece;
+		SDL_SetCursor(appState->pieceCursors[selectedPiece]);
 	}
 }
 
@@ -449,8 +506,8 @@ namespace Clay {
 								}
 							}
 
-							// Render a subtle UI dot element for valid moves on empty squares
-							if (isValidMove && piece == ChessEngine::EMPTY) {
+							// Render a subtle UI dot element for valid moves on empty squares and when not in editor mode
+							if (!appState.Editor.enabled && isValidMove && piece == ChessEngine::EMPTY) {
 								float dotSize = squareSize * 0.25f; // Make it a small centered circle
 								CLAY(CLAY_IDI("MoveDot", squareIndex), {
 									.layout = { .sizing = { .width = CLAY_SIZING_FIXED(dotSize), .height = CLAY_SIZING_FIXED(dotSize) } },
@@ -688,6 +745,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
 }
 
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
+	static bool isCTRLDown = false;
 	auto *appState = static_cast<App::AppState*>(appstate);
 
 	switch (event->type) {
@@ -698,6 +756,12 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 		case SDL_EVENT_KEY_DOWN: {
 			SDL_Keycode sym = event->key.key;
 			switch (sym) {
+				case SDLK_LCTRL:
+				case SDLK_RCTRL: {
+					isCTRLDown = true;
+					break;
+				}
+
 				case SDLK_ESCAPE: {
 					return SDL_APP_SUCCESS;
 				}
@@ -708,6 +772,80 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 					break;
 				}
 
+				// --------------------------------------------------------------------------
+				// 			Board Editor Mode
+				// --------------------------------------------------------------------------
+				case SDLK_E: {
+					if (isCTRLDown) {
+						appState->Editor.enabled = !appState->Editor.enabled;
+						SDL_Log("Editor Mode: %s\n", appState->Editor.enabled ? "enabled" : "disabled");
+						SDL_SetCursor(SDL_GetDefaultCursor());
+					}
+
+					if (appState->Editor.enabled) {
+						appState->Editor.which_piece = ChessEngine::EMPTY;
+						SDL_Log("Editor Mode: set piece to EMPTY\n");
+					}
+					break;
+				}
+
+				case SDLK_C: {
+					if (appState->Editor.enabled) {
+						appState->Editor.which_color_piece = appState->Editor.which_color_piece == ChessEngine::WHITE ? ChessEngine::BLACK : ChessEngine::WHITE;
+						SetCursor(appState);
+					}
+					break;
+				}
+
+				case SDLK_P: {
+					if (appState->Editor.enabled) {
+						appState->Editor.which_piece = ChessEngine::PAWN;
+						SetCursor(appState);
+					}
+					break;
+				}
+
+				case SDLK_N: {
+					if (appState->Editor.enabled) {
+						appState->Editor.which_piece = ChessEngine::KNIGHT;
+						SetCursor(appState);
+					}
+					break;
+				}
+
+				case SDLK_B: {
+					if (appState->Editor.enabled) {
+						appState->Editor.which_piece = ChessEngine::BISHOP;
+						SetCursor(appState);
+					}
+					break;
+				}
+
+				case SDLK_R: {
+					if (appState->Editor.enabled) {
+						appState->Editor.which_piece = ChessEngine::ROOK;
+						SetCursor(appState);
+					}
+					break;
+				}
+
+				case SDLK_Q: {
+					if (appState->Editor.enabled) {
+						appState->Editor.which_piece = ChessEngine::QUEEN;
+						SetCursor(appState);
+					}
+					break;
+				}
+
+				case SDLK_K: {
+					if (appState->Editor.enabled) {
+						appState->Editor.which_piece = ChessEngine::KING;
+						SetCursor(appState);
+					}
+					break;
+				}
+				// --------------------------------------------------------------------------
+
 				case SDLK_DOWN:
 				case SDLK_LEFT: {
 					MoveHistory_StepBackward(appState);
@@ -717,6 +855,18 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 				case SDLK_UP:
 				case SDLK_RIGHT: {
 					MoveHistory_StepForward(appState);
+					break;
+				}
+			}
+			break;
+		}
+
+		case SDL_EVENT_KEY_UP: {
+			SDL_Keycode sym = event->key.key;
+			switch (sym) {
+				case SDLK_LCTRL:
+				case SDLK_RCTRL: {
+					isCTRLDown = false;
 					break;
 				}
 			}
@@ -740,6 +890,14 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 		case SDL_EVENT_MOUSE_BUTTON_DOWN: {
 			if (event->button.button == SDL_BUTTON_LEFT) {
 				appState->mouseLeftDown = true;
+				bool isWhiteAtBottom = appState->chess.whites_turn_to_move || !appState->Options.flipBoardOnMoveSwitch;
+
+				if (appState->Editor.enabled) {
+					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, isWhiteAtBottom);
+					appState->Editor.set(&appState->chess, sq, appState->Editor.which_color_piece | appState->Editor.which_piece);
+					appState->Editor.resetCastlingRights(&appState->chess);
+					break;
+				}
 
 				// Intercept clicks if promotion UI is active
 				if (appState->promotionToSquare != 0) {
@@ -791,9 +949,15 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 		case SDL_EVENT_MOUSE_BUTTON_UP: {
 			if (event->button.button == SDL_BUTTON_LEFT) {
 				appState->mouseLeftDown = false;
+				if (appState->Editor.enabled) {
+					break;
+				}
+
 				if (appState->isDragging) {
 					appState->isDragging = false;
-					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, appState->chess.whites_turn_to_move || !appState->Options.flipBoardOnMoveSwitch);
+
+					bool isWhiteAtBottom = appState->chess.whites_turn_to_move || !appState->Options.flipBoardOnMoveSwitch;
+					int sq = App::GetSquareFromMouse(appState->mouseX, appState->mouseY, appState->Options.windowWidth, appState->Options.windowHeight, isWhiteAtBottom);
 
 					if (sq != 0 && sq != appState->selectedSquare) {
 						MovePieces(appState, sq);
@@ -852,6 +1016,10 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result) {
 		for (int i = 0; i < 16; ++i) {
 			if (state->pieceTextures[i]) {
 				SDL_DestroyTexture(state->pieceTextures[i]);
+			}
+
+			if (state->pieceCursors[i]) {
+				SDL_DestroyCursor(state->pieceCursors[i]);
 			}
 		}
 
