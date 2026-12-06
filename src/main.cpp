@@ -784,6 +784,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 
 					if (appState->Editor.enabled) {
 						appState->Editor.which_piece = ChessEngine::EMPTY;
+						SDL_SetCursor(SDL_GetDefaultCursor());
 						SDL_Log("Editor Mode: set piece to EMPTY\n");
 					}
 					break;
@@ -841,6 +842,14 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 					if (appState->Editor.enabled) {
 						appState->Editor.which_piece = ChessEngine::KING;
 						SetCursor(appState);
+					}
+					break;
+				}
+
+				case SDLK_M: {
+					// Switch which side to play
+					if (appState->Editor.enabled) {
+						appState->chess.whites_turn_to_move = !appState->chess.whites_turn_to_move;
 					}
 					break;
 				}
